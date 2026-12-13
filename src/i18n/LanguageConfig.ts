@@ -31,6 +31,8 @@ export interface LanguageRules {
     roomReference: string;
     catalogDeviceReference: string;
     deviceBeforeRoom: string;
+    /** Compare room and device names by word stems, for languages that inflect names (ru). */
+    nameStemming?: boolean;
 }
 
 export const supportedLanguages = languages as Array<{
