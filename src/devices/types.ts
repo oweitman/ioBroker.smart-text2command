@@ -12,6 +12,8 @@ export interface Capability {
     name?: string | Record<string, string>;
     stateId: string;
     readStateId?: string;
+    /** The states an alias reads from and writes to: an approval holds only as long as they stay the same. */
+    aliasOf?: { read?: string; write?: string };
     readable: boolean;
     writable: boolean;
     valueKind: ValueKind;
@@ -34,6 +36,12 @@ export interface DeviceRecord {
     id: string;
     sourceObjectId: string;
     displayName: string;
+    /** The translations of the device's `common.name` into the supported languages, when it has any. */
+    names?: Partial<Record<Language, string>>;
+    /** the names for voice assistants per language (`common.smartName` of the device or one of its states) */
+    smartNames?: Partial<Record<Language, string>>;
+    /** The type of ioBroker's type detector (`light`, `dimmer`, `window` …), when it knows the device. */
+    deviceType?: string;
     roomIds: string[];
     functionIds: string[];
     enumNames?: Record<string, string | Record<string, string>>;
@@ -52,6 +60,8 @@ export interface ObjectSnapshot {
     type: 'device' | 'channel' | 'state' | 'enum';
     common: {
         name?: string | Record<string, string>;
+        /** the name for voice assistants (iot, Alexa, Google): plain, per language, or false/'ignore' = left out */
+        smartName?: string | false | Record<string, unknown>;
         role?: string;
         type?: string;
         read?: boolean;

@@ -1,4 +1,5 @@
-import { mapCapability } from '../devices/CapabilityMapper';
+import { aliasTargets, mapCapability } from '../devices/CapabilityMapper';
+import type { ObjectSnapshot } from '../devices/types';
 import type { DeviceCatalogView } from '../devices/DeviceResolver';
 import type { DeviceIO, PlannedAction } from './types';
 
@@ -13,7 +14,14 @@ export class PolicyEngine {
             return { allowed: false, code: 'ACTION_NOT_APPROVED' };
         }
         const object = await this.io.getObject(plan.capability.stateId);
-        const current = object ? mapCapability(object) : undefined;
+        const targets = new Map<string, ObjectSnapshot | undefined>();
+        const aliasOf = object ? aliasTargets(object) : undefined;
+        for (const id of new Set([aliasOf?.read, aliasOf?.write])) {
+            if (id) {
+                targets.set(id, await this.io.getObject(id));
+            }
+        }
+        const current = object ? mapCapability(object, id => targets.get(id)) : undefined;
         if (!current || current.fingerprint !== plan.capability.fingerprint) {
             return { allowed: false, code: 'CAPABILITY_CHANGED' };
         }

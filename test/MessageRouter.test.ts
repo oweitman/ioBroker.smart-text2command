@@ -311,6 +311,7 @@ describe('message API', () => {
         expect(await router.handle('listDevices', { limit: 1 }, admin)).to.deep.equal({
             total: 0,
             devices: [],
+            states: { off: 0, pending: 0, ready: 0 },
             rooms: [],
             functions: [],
             capabilities: [],
@@ -421,5 +422,191 @@ describe('message API', () => {
         expect(await router.handle('saveIntent', { intent: invalid }, admin)).to.deep.equal({
             error: 'Invalid sendTo instance',
         });
+    });
+    it('groups the devices by room or function and switches a whole group', async () => {
+        const catalog = await DeviceCatalog.load(new DeviceRepository(join(directory, 'devices.json')));
+        const plug = (id: string): Parameters<typeof discoverDevices>[0] => [
+            { id, type: 'device', common: { name: id } },
+            {
+                id: `${id}.POWER`,
+                type: 'state',
+                common: { role: 'switch', type: 'boolean', read: true, write: true },
+            },
+        ];
+        await catalog.reconcile(
+            discoverDevices([
+                ...plug('plug.0.a'),
+                ...plug('plug.0.b'),
+                ...plug('plug.0.c'),
+                {
+                    id: 'enum.rooms.living',
+                    type: 'enum',
+                    common: { name: 'Wohnzimmer', members: ['plug.0.a', 'plug.0.b'] },
+                },
+                {
+                    id: 'enum.functions.light',
+                    type: 'enum',
+                    common: { name: 'Licht', members: ['plug.0.a', 'plug.0.c'] },
+                },
+            ]),
+        );
+        const router = new MessageRouter({
+            controller: new CommandController(
+                catalog,
+                {
+                    getObject: () => Promise.resolve(undefined),
+                    getState: () => Promise.resolve(undefined),
+                    setState: () => Promise.reject(new Error('Unexpected write')),
+                },
+                () => undefined,
+                () => [],
+                new AuditRepository(join(directory, 'audit.json')),
+            ),
+            catalog,
+            intentRepository: new IntentRepository(join(directory, 'intents.json')),
+            modelRepository: new ModelRepository(join(directory, 'models')),
+            testLabHistory: new TestLabHistoryRepository(join(directory, 'test-lab-history.json')),
+            recordExternalHistory: () => false,
+            timers: testAdapterTimers,
+            getUserIntents: () => [],
+            setUserIntents: () => undefined,
+            setModel: () => undefined,
+            modelReady: () => true,
+            rescanDevices: () => Promise.resolve(),
+            isAdmin: context => Promise.resolve(context.from === 'system.adapter.admin.0'),
+            diagnostics: () => ({ status: 'ready' }),
+        });
+        const admin = { from: 'system.adapter.admin.0', user: 'system.user.admin' };
+        const groups = async (groupBy: string): Promise<unknown> =>
+            ((await router.handle('listDevices', { groupBy, limit: 1 }, admin)) as { groups: unknown }).groups;
+        const enabled = (): string[] =>
+            catalog
+                .list()
+                .filter(device => device.enabled)
+                .map(device => device.id)
+                .sort();
+
+        expect(await groups('rooms')).to.deep.equal([
+            { id: 'enum.rooms.living', name: 'Wohnzimmer', total: 2, enabled: 0, ready: 0 },
+            { id: '__none__', name: '__none__', total: 1, enabled: 0, ready: 0 },
+        ]);
+        expect(await router.handle('listDevices', { limit: 1 }, admin)).not.to.have.property('groups');
+
+        expect(
+            await router.handle('setDevicesEnabled', { room: 'enum.rooms.living', enabled: true }, { from: 'x' }),
+        ).to.deep.equal({ error: 'ADMIN_REQUIRED' });
+        expect(enabled()).to.deep.equal([]);
+        expect(
+            await router.handle('setDevicesEnabled', { room: 'enum.rooms.living', enabled: true }, admin),
+        ).to.deep.equal({ status: 'updated', count: 2 });
+        expect(enabled()).to.deep.equal(['plug.0.a', 'plug.0.b']);
+        expect(await groups('functions')).to.deep.equal([
+            { id: 'enum.functions.light', name: 'Licht', total: 2, enabled: 1, ready: 0 },
+            { id: '__none__', name: '__none__', total: 1, enabled: 1, ready: 0 },
+        ]);
+        await router.handle('setDevicesEnabled', { functionId: '__none__', enabled: false }, admin);
+        expect(enabled()).to.deep.equal(['plug.0.a']);
+        expect(
+            await router.handle(
+                'setDevicesEnabled',
+                { room: 'enum.rooms.living', functionId: 'x', enabled: true },
+                admin,
+            ),
+        ).to.have.property('error');
+        expect(enabled()).to.deep.equal(['plug.0.a']);
+
+        type Preview = { items: Array<{ deviceId: string; stateId: string; action: string; enabled: boolean }> };
+        const preview = async (): Promise<Preview['items']> =>
+            ((await router.handle('approveDeviceGroup', { room: 'enum.rooms.living' }, admin)) as Preview).items;
+        expect(await router.handle('approveDeviceGroup', { room: 'enum.rooms.living' }, { from: 'x' })).to.deep.equal({
+            error: 'ADMIN_REQUIRED',
+        });
+        const items = await preview();
+        expect(items.map(item => `${item.deviceId} ${item.action} ${item.enabled}`)).to.deep.equal([
+            'plug.0.a turnOn true',
+            'plug.0.a turnOff true',
+            'plug.0.a getState true',
+            'plug.0.b turnOn false',
+            'plug.0.b turnOff false',
+            'plug.0.b getState false',
+        ]);
+        // b's items and one of c, which is not in the living room: only b's are approved, b is switched on
+        expect(
+            await router.handle(
+                'approveDeviceGroup',
+                {
+                    room: 'enum.rooms.living',
+                    items: [
+                        ...items.filter(item => item.deviceId === 'plug.0.b'),
+                        { deviceId: 'plug.0.c', stateId: 'plug.0.c.POWER', action: 'turnOn' },
+                    ],
+                    enable: true,
+                },
+                admin,
+            ),
+        ).to.deep.equal({ status: 'updated', count: 3 });
+        const approved = (id: string): string[] =>
+            Object.keys(catalog.list().find(device => device.id === id)?.approvedCapabilities ?? {}).sort();
+        expect(approved('plug.0.b')).to.deep.equal([
+            'getState:plug.0.b.POWER',
+            'turnOff:plug.0.b.POWER',
+            'turnOn:plug.0.b.POWER',
+        ]);
+        expect(approved('plug.0.c')).to.deep.equal([]);
+        expect(enabled()).to.deep.equal(['plug.0.a', 'plug.0.b']);
+        expect((await preview()).map(item => item.deviceId)).to.deep.equal(['plug.0.a', 'plug.0.a', 'plug.0.a']);
+
+        // a is active without approvals, b is usable, c is off
+        type Listed = { total: number; devices: Array<{ id: string }>; states: Record<string, number> };
+        const list = async (payload: Record<string, unknown>): Promise<Listed> =>
+            (await router.handle('listDevices', payload, admin)) as Listed;
+        const ids = async (payload: Record<string, unknown>): Promise<string[]> =>
+            (await list(payload)).devices.map(device => device.id);
+        expect((await list({})).states).to.deep.equal({ off: 1, pending: 1, ready: 1 });
+        expect(await ids({ state: 'pending' })).to.deep.equal(['plug.0.a']);
+        expect(await ids({ state: 'ready' })).to.deep.equal(['plug.0.b']);
+        expect(await ids({ state: 'off' })).to.deep.equal(['plug.0.c']);
+        expect(await ids({ hideInactive: true })).to.deep.equal(['plug.0.a', 'plug.0.b']);
+        expect(
+            (
+                (await router.handle('listDevices', { groupBy: 'rooms', hideInactive: true }, admin)) as {
+                    groups: unknown;
+                }
+            ).groups,
+        ).to.deep.equal([{ id: 'enum.rooms.living', name: 'Wohnzimmer', total: 2, enabled: 2, ready: 1 }]);
+
+        // switching voice control on approves the usual actions of a device without approvals, off keeps them
+        expect(await router.handle('setVoiceControl', { deviceId: 'plug.0.c', on: true }, { from: 'x' })).to.deep.equal(
+            { error: 'ADMIN_REQUIRED' },
+        );
+        expect(await router.handle('setVoiceControl', { deviceId: 'plug.0.c', on: 'yes' }, admin)).to.have.property(
+            'error',
+        );
+        expect(await router.handle('setVoiceControl', { deviceId: 'plug.0.x', on: true }, admin)).to.have.property(
+            'error',
+        );
+        await router.handle('setVoiceControl', { deviceId: 'plug.0.c', on: true }, admin);
+        expect(approved('plug.0.c')).to.deep.equal([
+            'getState:plug.0.c.POWER',
+            'turnOff:plug.0.c.POWER',
+            'turnOn:plug.0.c.POWER',
+        ]);
+        await router.handle(
+            'updateDevice',
+            {
+                deviceId: 'plug.0.b',
+                revocations: [
+                    { stateId: 'plug.0.b.POWER', action: 'turnOff' },
+                    { stateId: 'plug.0.b.POWER', action: 'getState' },
+                ],
+            },
+            admin,
+        );
+        await router.handle('setVoiceControl', { deviceId: 'plug.0.b', on: false }, admin);
+        expect(enabled()).to.deep.equal(['plug.0.a', 'plug.0.c']);
+        await router.handle('setVoiceControl', { deviceId: 'plug.0.b', on: true }, admin);
+        // b had an approval already: it keeps exactly that one
+        expect(approved('plug.0.b')).to.deep.equal(['turnOn:plug.0.b.POWER']);
+        expect((await list({})).states).to.deep.equal({ off: 0, pending: 1, ready: 2 });
     });
 });

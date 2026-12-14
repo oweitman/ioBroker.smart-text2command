@@ -4,7 +4,7 @@ import { mapCapability } from '../src/devices/CapabilityMapper';
 import { capabilityName } from '../src/devices/CapabilityName';
 import { DeviceRegistry } from '../src/devices/DeviceRegistry';
 import { isVisibleDevice } from '../src/devices/DeviceVisibility';
-import type { ObjectSnapshot } from '../src/devices/types';
+import type { DeviceRecord, ObjectSnapshot } from '../src/devices/types';
 
 const base: ObjectSnapshot[] = [
     { id: 'lamp.0.room', type: 'device', common: { name: 'Stehlampe' } },
@@ -385,6 +385,78 @@ describe('device discovery and approvals', () => {
                 .filter(device => device.status === 'needsReview')
                 .every(device => device.discoveredCapabilities.length === 0),
         ).to.equal(true);
+    });
+
+    it('maps an alias whose target exists and asks again once the alias points elsewhere', () => {
+        const objects = (target: string): ObjectSnapshot[] => [
+            { id: 'alias.0.Salon.Light', type: 'channel', common: { name: 'Hauptlicht' } },
+            {
+                id: 'alias.0.Salon.Light.SET',
+                type: 'state',
+                common: { role: 'switch.light', type: 'boolean', read: true, write: true, alias: { id: target } },
+            },
+            {
+                id: 'shelly.0.relay1.Switch',
+                type: 'state',
+                common: { role: 'switch', type: 'boolean', read: true, write: true },
+            },
+            {
+                id: 'shelly.0.relay2.Switch',
+                type: 'state',
+                common: { role: 'switch', type: 'boolean', read: true, write: true },
+            },
+            { id: 'enum.rooms.salon', type: 'enum', common: { name: 'Salon', members: ['alias.0.Salon.Light'] } },
+        ];
+        const light = (target: string): DeviceRecord | undefined =>
+            discoverDevices(objects(target)).find(device => device.id === 'alias.0.Salon.Light');
+        const first = light('shelly.0.relay1.Switch');
+        expect(first?.status).to.equal('available');
+        expect(first?.roomIds).to.deep.equal(['enum.rooms.salon']);
+        expect(first?.discoveredCapabilities[0]).to.include({ kind: 'onOff', stateId: 'alias.0.Salon.Light.SET' });
+        expect(first?.discoveredCapabilities[0].aliasOf).to.deep.equal({
+            read: 'shelly.0.relay1.Switch',
+            write: 'shelly.0.relay1.Switch',
+        });
+
+        const registry = new DeviceRegistry();
+        registry.reconcile(discoverDevices(objects('shelly.0.relay1.Switch')));
+        registry.approve('alias.0.Salon.Light', 'alias.0.Salon.Light.SET', 'turnOn');
+        registry.reconcile(discoverDevices(objects('shelly.0.relay1.Switch')));
+        expect(registry.list().find(device => device.id === 'alias.0.Salon.Light')?.status).to.equal('available');
+        registry.reconcile(discoverDevices(objects('shelly.0.relay2.Switch')));
+        expect(registry.list().find(device => device.id === 'alias.0.Salon.Light')?.status).to.equal('needsReview');
+    });
+
+    it('leaves out an alias with a missing target and maps switches of any kind but locks', () => {
+        const state = (
+            id: string,
+            role: string,
+            alias?: { id: string | { read?: string; write?: string } },
+        ): ObjectSnapshot => ({
+            id,
+            type: 'state',
+            common: { role, type: 'boolean', read: true, write: true, ...(alias ? { alias } : {}) },
+        });
+        const target = state('plug.0.POWER', 'switch');
+        const resolve = (id: string): ObjectSnapshot | undefined => (id === target.id ? target : undefined);
+        expect(
+            mapCapability(
+                state('alias.0.a.SET', 'switch', { id: { read: 'plug.0.POWER', write: 'plug.0.GONE' } }),
+                resolve,
+            ),
+        ).to.equal(undefined);
+        expect(mapCapability(state('alias.0.b.SET', 'switch', { id: '' }), resolve)).to.equal(undefined);
+        expect(mapCapability(state('alias.0.c.SET', 'switch', { id: 'plug.0.POWER' }))).to.equal(undefined);
+        expect(mapCapability(state('alias.0.d.SET', 'switch', { id: 'plug.0.POWER' }), resolve)?.kind).to.equal(
+            'onOff',
+        );
+        for (const role of ['switch.light', 'switch.power', 'switch.mode.party']) {
+            expect(mapCapability(state('plug.0.X', role))?.kind, role).to.equal('onOff');
+        }
+        for (const role of ['switch.lock', 'switch.lock.door', 'switch.gate']) {
+            expect(mapCapability(state('plug.0.X', role)), role).to.equal(undefined);
+        }
+        expect(mapCapability(state('plug.0.X', 'switchboard'))).to.equal(undefined);
     });
 
     it('requires review for unknown roles and leaves function-mapped switches subject to approval', () => {
