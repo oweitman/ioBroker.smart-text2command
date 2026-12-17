@@ -291,6 +291,7 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 - a group of the device list approves the usual actions (on/off, reading) of all its devices at once (after showing every device and action), optionally enabling them
 - the device list is compact and shows per device whether it can be used by voice (off, active without approval, what it may do); switching voice control on approves the usual actions of a device without approvals; filter by this state, hide inactive devices, a hint in the overview about active devices without approval
 - the text fields of the admin have a button (X) that empties them
+- `input.text` is confirmed with ack as soon as the adapter takes the text
 
 ### 0.0.17 (2026-11-25)
 
