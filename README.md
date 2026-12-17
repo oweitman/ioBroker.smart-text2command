@@ -275,6 +275,10 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
+### **WORK IN PROGRESS**
+
+- `input.text` is confirmed with ack as soon as the adapter takes the text
+
 ### 0.0.17 (2026-11-25)
 
 - add roles sensor and indicator
