@@ -9,6 +9,8 @@ export interface SpokenNumberRules {
     hundredWords?: string[];
     hundredJoiners?: string[];
     ambiguousUnits?: string[];
+    /** Words after a number that add a fraction, e.g. ru «двадцать с половиной» = 20.5. */
+    fractionSuffixes?: Array<{ words: string[]; value: number }>;
 }
 
 export interface SpokenNumberMatch {
@@ -155,6 +157,17 @@ function numberAt(words: Word[], index: number, rules: SpokenNumberRules): { val
         if (digits) {
             value += Number(`0.${digits}`);
             end = cursor;
+        }
+    }
+    if (Number.isInteger(value)) {
+        const suffix = rules.fractionSuffixes?.find(item =>
+            item.words.every(
+                (word, offset) => connected(words, end - 1 + offset) && words[end + offset]?.value === word,
+            ),
+        );
+        if (suffix) {
+            value += suffix.value;
+            end += suffix.words.length;
         }
     }
     return { value: negative ? -value : value, end };

@@ -7,7 +7,7 @@
 ![Installations](https://iobroker.live/badges/smart-text2command-installed.svg)
 ![Stable version](https://iobroker.live/badges/smart-text2command-stable.svg)
 
-**smart-text2command** understands German and English text commands for approved
+**smart-text2command** understands German, English and Russian text commands for approved
 ioBroker devices. Text analysis and command processing run locally.
 You can enter commands in the test lab, connect another adapter through `sendTo`,
 or write text to the `input.text` state for analysis only. The adapter does not
@@ -79,10 +79,11 @@ Changes to a data point's target, type, read/write permissions, or value range
 can invalidate its approval. Check and renew the affected approval
 in the Devices tab.
 
-The two documents provide an overview of the possibilities of command sentences.
+The documents provide an overview of the possibilities of command sentences.
 
 - [English](documentation/ExampleSentences-en.md)
 - [Deutsch](documentation/Beispielsaetze-de.md)
+- [Русский](documentation/ExampleSentences-ru.md)
 
 ## Manage devices and approvals
 
@@ -275,6 +276,12 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
+### **WORK IN PROGRESS**
+
+- add Russian: commands, inflected room and device names, numbers in words, relative commands, answers and admin texts
+- a device with a translated name (`{de: "Stehlampe", ru: "Торшер"}`) is found by its name in every language and named in the language of the request
+- a device is also known by its name for voice assistants (`common.smartName`, as set in iot or the admin)
+
 ### 0.0.17 (2026-11-25)
 
 - add roles sensor and indicator
