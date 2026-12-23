@@ -12,6 +12,7 @@
   "ui.alias_names": "Синонимы",
   "ui.add_language": "Добавить язык",
   "ui.remove_language": "Удалить язык",
+  "ui.clear_field": "Очистить поле",
   "ui.save_aliases": "Сохранить синонимы",
   "ui.boolean_output_words": "Слова для логических значений",
   "ui.boolean_output_words_help": "Необязательно, для каждой точки данных и языка. Пустые поля оставляют «Вкл» или «Выкл» по умолчанию.",

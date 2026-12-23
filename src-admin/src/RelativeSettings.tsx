@@ -22,6 +22,7 @@ import de from '../../resources/admin/relative.de.json';
 import en from '../../resources/admin/relative.en.json';
 import ru from '../../resources/admin/relative.ru.json';
 import languages from '../../resources/languages.json';
+import ClearableTextField from './ClearableTextField';
 
 const words: Record<Language, Record<string, string>> = { de, en, ru };
 const wordsFor = (language: Language): Record<string, string> => words[language] ?? en;
@@ -272,13 +273,15 @@ export function CustomColorsEditor({
                             </MenuItem>
                         ))}
                     </TextField>
-                    <TextField
+                    <ClearableTextField
                         label={w.name}
+                        clearLabel={w.clear}
                         value={name}
                         onChange={event => setName(event.target.value)}
                     />
-                    <TextField
+                    <ClearableTextField
                         label={w.hex}
+                        clearLabel={w.clear}
                         value={hex}
                         onChange={event => setHex(event.target.value)}
                     />

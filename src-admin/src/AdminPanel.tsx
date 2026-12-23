@@ -62,6 +62,7 @@ import type { TestLabSession, TestLabSessionSummary } from '../../src/storage/Te
 import type { Language } from '../../src/types/api';
 import LanguageValueTable, { languageOptions, rowsFromValues, valuesFromRows } from './LanguageValueTable';
 import type { LanguageRow } from './LanguageValueTable';
+import ClearableTextField from './ClearableTextField';
 
 type Page = 'dashboard' | 'devices' | 'intents' | 'training' | 'test' | 'settings';
 type Diagnostics = {
@@ -1068,6 +1069,7 @@ function DeviceCard({
                                     valueLabel={t('ui.alias_names')}
                                     addLabel={t('ui.add_language')}
                                     removeLabel={t('ui.remove_language')}
+                                    clearLabel={t('ui.clear_field')}
                                 />
                                 <Button
                                     variant="outlined"
@@ -1136,10 +1138,11 @@ function DeviceCard({
                                                 sx={{ mt: 1 }}
                                             >
                                                 {(['true', 'false'] as const).map(key => (
-                                                    <TextField
+                                                    <ClearableTextField
                                                         key={key}
                                                         size="small"
                                                         label={t(`ui.boolean_word_${key}`)}
+                                                        clearLabel={t('ui.clear_field')}
                                                         value={
                                                             booleanWords[capability.stateId]?.[booleanLanguage]?.[
                                                                 key
@@ -1550,9 +1553,10 @@ export default function AdminPanel({
                         spacing={1}
                         sx={{ mb: 2 }}
                     >
-                        <TextField
+                        <ClearableTextField
                             size="small"
                             label={t('ui.search_devices')}
+                            clearLabel={t('ui.clear_field')}
                             value={filter}
                             onChange={event => {
                                 setFilter(event.target.value);
@@ -2280,8 +2284,9 @@ function IntentEditor({
                     <CardContent>
                         <Stack spacing={2}>
                             <Typography variant="h6">{t('ui.edit_intent')}</Typography>
-                            <TextField
+                            <ClearableTextField
                                 label="ID"
+                                clearLabel={t('ui.clear_field')}
                                 value={draft.id}
                                 disabled={intents.some(item => item.source === 'user' && item.id === draft.id)}
                                 onChange={event => setDraft({ ...draft, id: event.target.value })}
@@ -2304,6 +2309,7 @@ function IntentEditor({
                                 valueLabel={t('ui.training_examples_one_per_line')}
                                 addLabel={t('ui.add_language')}
                                 removeLabel={t('ui.remove_language')}
+                                clearLabel={t('ui.clear_field')}
                                 multiline
                                 minRows={4}
                                 fullWidth
@@ -2362,18 +2368,21 @@ function IntentEditor({
                                     valueLabel={t('ui.response_text')}
                                     addLabel={t('ui.add_language')}
                                     removeLabel={t('ui.remove_language')}
+                                    clearLabel={t('ui.clear_field')}
                                 />
                             ) : (
                                 <Stack spacing={2}>
-                                    <TextField
+                                    <ClearableTextField
                                         label={t('ui.sendto_instance')}
+                                        clearLabel={t('ui.clear_field')}
                                         value={action.instance}
                                         onChange={event =>
                                             setDraft({ ...draft, action: { ...action, instance: event.target.value } })
                                         }
                                     />
-                                    <TextField
+                                    <ClearableTextField
                                         label={t('ui.sendto_command')}
+                                        clearLabel={t('ui.clear_field')}
                                         value={action.command}
                                         helperText={t('ui.sendto_command_help')}
                                         onChange={event =>
@@ -2387,8 +2396,9 @@ function IntentEditor({
                                                 {t('ui.sendto_javascript_command_warning')}
                                             </Alert>
                                         )}
-                                    <TextField
+                                    <ClearableTextField
                                         label={t('ui.sendto_payload')}
+                                        clearLabel={t('ui.clear_field')}
                                         multiline
                                         minRows={7}
                                         value={payloadText}
@@ -2421,8 +2431,9 @@ function IntentEditor({
                                                         direction={{ xs: 'column', sm: 'row' }}
                                                         spacing={1}
                                                     >
-                                                        <TextField
+                                                        <ClearableTextField
                                                             label={t('ui.sendto_parameter_name')}
+                                                            clearLabel={t('ui.clear_field')}
                                                             value={parameter.name}
                                                             onChange={event =>
                                                                 setDraft({
@@ -2485,9 +2496,10 @@ function IntentEditor({
                                                         </Button>
                                                     </Stack>
                                                     {exampleRows.map(row => (
-                                                        <TextField
+                                                        <ClearableTextField
                                                             key={row.language}
                                                             label={`${t('ui.sendto_prompt')} (${languageName(row.language)})`}
+                                                            clearLabel={t('ui.clear_field')}
                                                             value={parameter.prompt[row.language] ?? ''}
                                                             onChange={event =>
                                                                 setDraft({
@@ -2535,11 +2547,12 @@ function IntentEditor({
                                     </Button>
                                     {action.parameters.length > 0 &&
                                         exampleRows.map(row => (
-                                            <TextField
+                                            <ClearableTextField
                                                 key={row.language}
                                                 multiline
                                                 minRows={3}
                                                 label={`${t('ui.sendto_patterns')} (${languageName(row.language)})`}
+                                                clearLabel={t('ui.clear_field')}
                                                 helperText={t('ui.sendto_patterns_help')}
                                                 value={(action.extractionPatterns?.[row.language] ?? []).join('\n')}
                                                 onChange={event =>
@@ -2929,8 +2942,9 @@ function TestLab({ api, language }: { api: AdminApi; language: Language }): Reac
                         </Stack>
                     )}
                     {!historySession && (
-                        <TextField
+                        <ClearableTextField
                             label={result?.clarification ? t('ui.answer') : t('ui.command')}
+                            clearLabel={t('ui.clear_field')}
                             multiline
                             minRows={2}
                             disabled={busy}
@@ -3257,6 +3271,7 @@ function TestLab({ api, language }: { api: AdminApi; language: Language }): Reac
                                         <ValueAnswer
                                             disabled={busy}
                                             label={t('ui.value')}
+                                            clearLabel={t('ui.clear_field')}
                                             onSubmit={value => void submit(value)}
                                         />
                                     )}
@@ -3280,10 +3295,12 @@ function ValueAnswer({
     onSubmit,
     disabled,
     label,
+    clearLabel,
 }: {
     onSubmit: (value: string) => void;
     disabled: boolean;
     label: string;
+    clearLabel: string;
 }): React.JSX.Element {
     const [value, setValue] = useState('');
     return (
@@ -3291,9 +3308,10 @@ function ValueAnswer({
             direction="row"
             spacing={1}
         >
-            <TextField
+            <ClearableTextField
                 size="small"
                 label={label}
+                clearLabel={clearLabel}
                 disabled={disabled}
                 value={value}
                 onChange={event => setValue(event.target.value)}

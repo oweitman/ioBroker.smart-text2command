@@ -12,6 +12,7 @@
   "ui.alias_names": "Aliasnamen",
   "ui.add_language": "Sprache hinzufügen",
   "ui.remove_language": "Sprache entfernen",
+  "ui.clear_field": "Feld leeren",
   "ui.save_aliases": "Aliase speichern",
   "ui.boolean_output_words": "Ausgabewörter für boolesche Werte",
   "ui.boolean_output_words_help": "Optional pro Datenpunkt und Sprache. Leere Felder verwenden weiterhin An oder Aus.",
