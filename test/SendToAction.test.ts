@@ -29,12 +29,17 @@ describe('configured sendTo intent', () => {
             },
         },
         parameters: [
-            { name: 'wert', type: 'number', prompt: { de: 'Welcher Wert?', en: 'Which value?' } },
-            { name: 'text', type: 'string', prompt: { de: 'Welcher Text?', en: 'Which text?' } },
+            {
+                name: 'wert',
+                type: 'number',
+                prompt: { de: 'Welcher Wert?', en: 'Which value?', ru: 'Какое значение?' },
+            },
+            { name: 'text', type: 'string', prompt: { de: 'Welcher Text?', en: 'Which text?', ru: 'Какой текст?' } },
         ],
         extractionPatterns: {
             de: ['Sende Wert {wert} mit Text {text}'],
             en: ['Send value {wert} with text {text}'],
+            ru: ['Отправь значение {wert} с текстом {text}'],
         },
     };
     const intent: IntentDefinition = {
@@ -71,6 +76,14 @@ describe('configured sendTo intent', () => {
                 languageRules('en').spokenNumbers,
             ),
         ).to.deep.equal({ wert: 25, text: 'Hello world' });
+        expect(
+            extractParameters(
+                action,
+                'Отправь значение двадцать с половиной с текстом Привет мир',
+                'ru',
+                languageRules('ru').spokenNumbers,
+            ),
+        ).to.deep.equal({ wert: 20.5, text: 'Привет мир' });
         const payload = fillPayload(action.payloadTemplate, { wert: 42.5, text: 'Hello' });
         expect(payload).to.deep.equal({
             script: 'script.js.common.Target',

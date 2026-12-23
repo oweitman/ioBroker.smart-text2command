@@ -1,3 +1,4 @@
+import { approvedActions, defaultApprovals } from './DeviceControl';
 import { DeviceRegistry } from './DeviceRegistry';
 import type { ActionKind, BooleanWordOverrides, Capability, DeviceRecord, DeviceStore } from './types';
 import type { DeviceRepository } from '../storage/DeviceRepository';
@@ -42,6 +43,37 @@ export class DeviceCatalog {
     }
     public async setEnabled(deviceId: string, enabled: boolean): Promise<void> {
         await this.update(registry => registry.setEnabled(deviceId, enabled));
+    }
+    /** Switch many devices on or off at once, saved once. */
+    public async setEnabledMany(deviceIds: string[], enabled: boolean): Promise<void> {
+        await this.update(registry => deviceIds.forEach(deviceId => registry.setEnabled(deviceId, enabled)));
+    }
+    /**
+     * Use a device by voice or stop: on = enable it and, when none of its actions is approved, approve the usual ones
+     * (`defaultApprovals`); off = disable it, keeping its approvals.
+     */
+    public async setVoiceControl(deviceId: string, on: boolean): Promise<void> {
+        await this.update(registry => {
+            registry.setEnabled(deviceId, on);
+            const device = registry.list().find(item => item.id === deviceId);
+            if (on && device && !approvedActions(device).length) {
+                registry.approveMany(deviceId, defaultApprovals(device));
+            }
+        });
+    }
+    /** Approve actions of several devices at once (and switch these devices on, with `enable`), saved once. */
+    public async approveAcross(
+        approvals: Array<{ deviceId: string; stateId: string; action: ActionKind }>,
+        enable: boolean,
+    ): Promise<void> {
+        await this.update(registry => {
+            for (const approval of approvals) {
+                registry.approve(approval.deviceId, approval.stateId, approval.action);
+                if (enable) {
+                    registry.setEnabled(approval.deviceId, true);
+                }
+            }
+        });
     }
     public async setAliases(deviceId: string, aliases: DeviceRecord['aliases']): Promise<void> {
         await this.update(registry => registry.setAliases(deviceId, aliases));

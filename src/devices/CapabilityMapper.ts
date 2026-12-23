@@ -16,6 +16,7 @@ export function capabilityFingerprint(capability: Omit<Capability, 'fingerprint'
         unit: capability.unit,
         enumValues: capability.enumValues,
         mapping: capability.mapping,
+        aliasOf: capability.aliasOf,
     };
     return createHash('sha256').update(JSON.stringify(relevant)).digest('hex');
 }
@@ -31,7 +32,30 @@ function enumValues(states: ObjectSnapshot['common']['states']): Array<string | 
     const keys = typeof states === 'string' ? states.split(';').map(part => part.split(':')[0]) : Object.keys(states);
     return keys.map(key => (Number.isNaN(Number(key)) ? key : Number(key)));
 }
-export function mapCapability(object: ObjectSnapshot): Capability | undefined {
+/** The states an alias reads from and writes to (`common.alias.id`, a string or `{read, write}`). */
+export function aliasTargets(object: ObjectSnapshot): { read?: string; write?: string } | undefined {
+    const id = object.common.alias?.id;
+    if (typeof id === 'string') {
+        return id ? { read: id, write: id } : undefined;
+    }
+    const targets = { ...(id?.read ? { read: id.read } : {}), ...(id?.write ? { write: id.write } : {}) };
+    return Object.keys(targets).length ? targets : undefined;
+}
+
+/** Locks and gates open a door: they are no plain on/off and stay out (`switch.lock`, `switch.lock.door`, …). */
+function isOnOffRole(role: string): boolean {
+    return (role === 'switch' || role.startsWith('switch.')) && !/^switch\.(lock|gate)(\.|$)/.test(role);
+}
+
+/**
+ * The capability of a state. An alias (`alias.0.…`) counts only when every state it points to exists, so `resolve`
+ * must give the objects of its targets; its own `common` says what can be written (js-controller converts the value
+ * for the target), and its targets go into the fingerprint: pointing the alias elsewhere asks for a new approval.
+ */
+export function mapCapability(
+    object: ObjectSnapshot,
+    resolve?: (id: string) => ObjectSnapshot | undefined,
+): Capability | undefined {
     if (object.type !== 'state') {
         return undefined;
     }
@@ -41,18 +65,18 @@ export function mapCapability(object: ObjectSnapshot): Capability | undefined {
     if (valueKind !== 'boolean' && valueKind !== 'number' && valueKind !== 'string') {
         return undefined;
     }
-    const aliasId = common.alias?.id;
-    const writeTarget = typeof aliasId === 'string' ? aliasId : aliasId?.write;
-    const readTarget = typeof aliasId === 'string' ? aliasId : aliasId?.read;
-    // Alias targets cannot be verified from the alias object alone.
-    if (writeTarget || readTarget) {
-        return undefined;
+    let aliasOf: Capability['aliasOf'];
+    if (common.alias) {
+        aliasOf = aliasTargets(object);
+        if (!aliasOf || !resolve || [aliasOf.read, aliasOf.write].some(id => id && resolve(id)?.type !== 'state')) {
+            return undefined;
+        }
     }
 
     let kind: CapabilityKind | undefined;
     if ((role === 'button' || role.startsWith('button.')) && valueKind === 'boolean' && common.write === true) {
         kind = 'button';
-    } else if (role === 'switch' && valueKind === 'boolean' && common.write === true) {
+    } else if (isOnOffRole(role) && valueKind === 'boolean' && common.write === true) {
         kind = 'onOff';
     } else if (
         (role === 'value' || role.startsWith('value.') || role === 'level' || role.startsWith('level.')) &&
@@ -86,6 +110,7 @@ export function mapCapability(object: ObjectSnapshot): Capability | undefined {
         unit: common.unit,
         enumValues: enumValues(common.states),
         mapping: kind === 'onOff' ? { on: true, off: false } : undefined,
+        ...(aliasOf ? { aliasOf } : {}),
     };
     return finish(candidate);
 }

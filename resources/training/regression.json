@@ -51,7 +51,22 @@
     { "language": "en", "text": "Which devices are in the room called living room", "intent": "device.listDevices" },
     { "language": "en", "text": "What can the living room lamp do", "intent": "device.listFunctions" },
     { "language": "en", "text": "What functions does the device lamp have in the living room", "intent": "device.listFunctions" },
+    { "language": "ru", "text": "Пожалуйста, включи свет на кухне", "intent": "device.turnOn" },
+    { "language": "ru", "text": "Будь любезна, выключи лампу в гостиной", "intent": "device.turnOff" },
+    { "language": "ru", "text": "Выключите, пожалуйста, ночник в детской", "intent": "device.turnOff" },
+    { "language": "ru", "text": "Поставь свет в спальне на 70 процентов", "intent": "device.setLevel" },
+    { "language": "ru", "text": "Установи отопление в спальне на двадцать один градус", "intent": "device.setTemperature" },
+    { "language": "ru", "text": "Поставь батарею на полтора градуса", "intent": "device.setTemperature" },
+    { "language": "ru", "text": "Установи положение жалюзи в спальне на 40 процентов", "intent": "device.setValue" },
+    { "language": "ru", "text": "Нажми кнопку стоп на жалюзи", "intent": "device.press" },
+    { "language": "ru", "text": "Включена ли лампа в спальне", "intent": "device.getState" },
+    { "language": "ru", "text": "Сколько градусов на кухне", "intent": "device.getValue" },
+    { "language": "ru", "text": "Какая яркость у торшера", "intent": "device.getValue" },
+    { "language": "ru", "text": "Какие комнаты есть", "intent": "device.listRooms" },
+    { "language": "ru", "text": "Какие устройства есть в гостиной", "intent": "device.listDevices" },
+    { "language": "ru", "text": "Что умеет торшер в спальне", "intent": "device.listFunctions" },
     { "language": "de", "text": "Erzähl mir eine Geschichte", "intent": null },
-    { "language": "en", "text": "Tell me a story", "intent": null }
+    { "language": "en", "text": "Tell me a story", "intent": null },
+    { "language": "ru", "text": "Расскажи мне историю", "intent": null }
   ]
 }

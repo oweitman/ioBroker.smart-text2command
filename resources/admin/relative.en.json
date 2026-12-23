@@ -23,6 +23,7 @@
   "hex": "Hex color (#RRGGBB)",
   "add": "Add color",
   "delete": "Remove",
+  "clear": "Clear field",
   "inherited": "Inherited",
   "local": "Locally overridden"
 }

@@ -23,6 +23,7 @@
   "hex": "Hex-Farbe (#RRGGBB)",
   "add": "Farbe hinzufügen",
   "delete": "Entfernen",
+  "clear": "Feld leeren",
   "inherited": "Geerbt",
   "local": "Lokal überschrieben"
 }

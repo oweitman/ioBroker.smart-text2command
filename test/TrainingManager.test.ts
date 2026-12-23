@@ -51,6 +51,31 @@ describe('NLP model training and persistence', function () {
         expect((await provider.analyze('Play favorite SWR', 'en')).intent).to.equal('FavoritSpielen');
     });
 
+    it('recognizes Russian commands in imperative and polite form', async () => {
+        const provider = new NlpJsProvider();
+        await provider.train(systemIntents(), ['de', 'en', 'ru']);
+        for (const [text, intent] of [
+            ['Включи свет в спальне', 'device.turnOn'],
+            ['Пожалуйста, включи лампу на кухне', 'device.turnOn'],
+            ['Будь любезна, выключи лампу в гостиной', 'device.turnOff'],
+            ['Выключите, пожалуйста, ночник в детской', 'device.turnOff'],
+            ['Поставь свет в спальне на 70 процентов', 'device.setLevel'],
+            ['Установи отопление в спальне на двадцать один градус', 'device.setTemperature'],
+            ['Установи положение жалюзи в спальне на 40 процентов', 'device.setValue'],
+            ['Нажми кнопку стоп на жалюзи', 'device.press'],
+            ['Включена ли лампа в спальне', 'device.getState'],
+            ['Какая температура в спальне', 'device.getValue'],
+            ['Какие комнаты есть', 'device.listRooms'],
+            ['Какие устройства есть в гостиной', 'device.listDevices'],
+            ['Что умеет торшер в спальне', 'device.listFunctions'],
+        ] as const) {
+            const result = await provider.analyze(text, 'ru');
+            expect(result.intent, text).to.equal(intent);
+            expect(result.confidence, text).to.be.at.least(0.65);
+        }
+        expect((await provider.analyze('Расскажи мне историю', 'ru')).intent).to.equal(null);
+    });
+
     it('trains both languages, reloads the model, and retains it after failed regression', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'smart-text2command-model-'));
         try {

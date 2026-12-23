@@ -20,8 +20,12 @@ import type { CustomColor } from '../../src/commands/NamedColors';
 import defaults from '../../resources/relative/profiles.json';
 import de from '../../resources/admin/relative.de.json';
 import en from '../../resources/admin/relative.en.json';
+import ru from '../../resources/admin/relative.ru.json';
+import languages from '../../resources/languages.json';
+import ClearableTextField from './ClearableTextField';
 
-const words: Record<Language, Record<string, string>> = { de, en };
+const words: Record<Language, Record<string, string>> = { de, en, ru };
+const wordsFor = (language: Language): Record<string, string> => words[language] ?? en;
 const intensities = ['tiny', 'small', 'normal', 'large', 'max'] as const;
 const allKeys = Object.keys(defaults);
 
@@ -76,7 +80,7 @@ export function ProfileDialog({
     onClose: () => void;
     onSave: (profiles: RelativeProfiles) => Promise<boolean>;
 }): React.JSX.Element {
-    const w = words[language];
+    const w = wordsFor(language);
     const [key, setKey] = useState(keys[0] ?? '');
     const [draft, setDraft] = useState<RelativeProfiles>(profiles);
     const [saving, setSaving] = useState(false);
@@ -220,7 +224,7 @@ export function CustomColorsEditor({
     colors: CustomColor[];
     onSave: (colors: CustomColor[]) => Promise<boolean>;
 }): React.JSX.Element {
-    const w = words[language];
+    const w = wordsFor(language);
     const [draft, setDraft] = useState<CustomColor[]>(colors);
     const [name, setName] = useState('');
     const [hex, setHex] = useState('');
@@ -260,16 +264,24 @@ export function CustomColorsEditor({
                         onChange={event => setColorLanguage(event.target.value as Language)}
                         sx={{ minWidth: 90 }}
                     >
-                        <MenuItem value="de">DE</MenuItem>
-                        <MenuItem value="en">EN</MenuItem>
+                        {languages.map(item => (
+                            <MenuItem
+                                key={item.code}
+                                value={item.code}
+                            >
+                                {item.code.toUpperCase()}
+                            </MenuItem>
+                        ))}
                     </TextField>
-                    <TextField
+                    <ClearableTextField
                         label={w.name}
+                        clearLabel={w.clear}
                         value={name}
                         onChange={event => setName(event.target.value)}
                     />
-                    <TextField
+                    <ClearableTextField
                         label={w.hex}
+                        clearLabel={w.clear}
                         value={hex}
                         onChange={event => setHex(event.target.value)}
                     />
@@ -300,5 +312,5 @@ export function CustomColorsEditor({
 }
 
 export function relativeWords(language: Language): Record<string, string> {
-    return words[language];
+    return wordsFor(language);
 }

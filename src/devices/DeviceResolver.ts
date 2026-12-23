@@ -7,6 +7,8 @@ import type { ValueDomain } from './ValueDomain';
 import { capabilityName, capabilityNameMatches } from './CapabilityName';
 import { languageRules } from '../i18n/LanguageConfig';
 import { similarNameDistance } from './NameSimilarity';
+import { mentionsInflectedName } from '../i18n/Inflection';
+import { deviceLabel, deviceNames } from './DeviceNames';
 
 export interface DeviceCatalogView {
     list(): DeviceRecord[];
@@ -111,6 +113,20 @@ function matchScore(text: string, value: string): number {
     return best <= 2 ? 75 - best * 10 : 0;
 }
 
+/** Scores a name against the text; an inflected form («лампу» for «Лампа») counts as exact where the language inflects names. */
+function nameScore(text: string, name: string, language: Language): number {
+    const score = matchScore(normalize(text), name);
+    return score < 100 && mentionsInflectedName(text, name, language, true) ? 100 : score;
+}
+
+function mentionsName(text: string, name: string, language: Language): boolean {
+    const value = normalize(name);
+    return (
+        value.length > 0 &&
+        (` ${normalize(text)} `.includes(` ${value} `) || mentionsInflectedName(text, name, language))
+    );
+}
+
 function hasApprovedAction(
     device: DeviceRecord,
     action: ActionKind,
@@ -134,19 +150,15 @@ export class DeviceResolver {
         forcedRoomId?: string,
         domain?: ValueDomain,
     ): ResolutionDiagnostics {
-        const normalized = normalize(text);
         const rooms = new Set(forcedRoomId ? [forcedRoomId] : this.roomMatches(text, language).map(room => room.id));
-        const nameScore = (device: DeviceRecord): number =>
-            Math.max(
-                0,
-                ...[device.displayName, ...(device.aliases[language] ?? [])].map(name => matchScore(normalized, name)),
-            );
-        const nameMatched = (device: DeviceRecord): boolean => nameScore(device) >= 100;
+        const deviceScore = (device: DeviceRecord): number =>
+            Math.max(0, ...deviceNames(device, language).map(name => nameScore(text, name, language)));
+        const nameMatched = (device: DeviceRecord): boolean => deviceScore(device) >= 100;
         const inRoom = (device: DeviceRecord): boolean => device.roomIds.some(id => rooms.has(id));
         const devices = this.registry
             .list()
             .filter(device => device.status !== 'missing')
-            .filter(device => !rooms.size || inRoom(device) || nameScore(device) > 0)
+            .filter(device => !rooms.size || inRoom(device) || deviceScore(device) > 0)
             .sort((a, b) => {
                 const relevance = (device: DeviceRecord): number =>
                     Number(inRoom(device)) * 2 + Number(nameMatched(device));
@@ -160,9 +172,9 @@ export class DeviceResolver {
             const roomMatched = rooms.size ? device.roomIds.some(id => rooms.has(id)) : undefined;
             matchedDevices.push({
                 deviceId: device.id,
-                deviceName: device.displayName,
+                deviceName: deviceLabel(device, language),
                 nameMatched: nameMatched(device),
-                ...(nameScore(device) > 0 && !nameMatched(device) ? { fuzzyNameMatched: true } : {}),
+                ...(deviceScore(device) > 0 && !nameMatched(device) ? { fuzzyNameMatched: true } : {}),
                 roomMatched,
             });
             for (const functionId of device.functionIds) {
@@ -176,17 +188,17 @@ export class DeviceResolver {
                           functionId);
                 functions.push({
                     deviceId: device.id,
-                    deviceName: device.displayName,
+                    deviceName: deviceLabel(device, language),
                     functionId,
                     name,
-                    mentioned: matchScore(normalized, name) > 0,
+                    mentioned: nameScore(text, name, language) > 0,
                     roomMatched,
                 });
             }
             for (const capability of device.discoveredCapabilities) {
                 dataPoints.push({
                     deviceId: device.id,
-                    deviceName: device.displayName,
+                    deviceName: deviceLabel(device, language),
                     stateId: capability.stateId,
                     name: capabilityName(capability, language),
                     role: capability.role ?? (capability.kind === 'onOff' ? 'switch' : undefined),
@@ -204,12 +216,11 @@ export class DeviceResolver {
     }
 
     public roomMatches(text: string, language: Language): Array<{ id: string; label: string }> {
-        const normalized = normalize(text);
         const rooms = new Map<string, string>();
         for (const device of this.registry.list().filter(item => item.status !== 'missing')) {
             for (const id of device.roomIds) {
                 const names = roomNames(device, id, language);
-                if (names.some(name => ` ${normalized} `.includes(` ${normalize(name)} `))) {
+                if (names.some(name => mentionsName(text, name, language))) {
                     rooms.set(id, names.at(-1) ?? id);
                 }
             }
@@ -256,7 +267,6 @@ export class DeviceResolver {
         forcedRoomId?: string,
         requestedDomain?: ValueDomain,
     ): Resolution {
-        const normalized = normalize(text);
         const domain =
             requestedDomain ??
             (action === 'getValue' || action === 'setValue' ? inferValueDomain(text, language) : undefined);
@@ -268,9 +278,7 @@ export class DeviceResolver {
             ? this.registry
                   .list()
                   .filter(device =>
-                      [device.displayName, ...(device.aliases[language] ?? [])].some(
-                          name => matchScore(normalize(explicitPhrase), name) > 0,
-                      ),
+                      deviceNames(device, language).some(name => nameScore(explicitPhrase, name, language) > 0),
                   )
             : [];
         const namedDeviceIds = new Set(namedDevices.map(device => device.id));
@@ -290,7 +298,7 @@ export class DeviceResolver {
                     const functionNamed = device.functionIds.some(id =>
                         [id.split('.').at(-1) ?? '', device.enumNames?.[id]]
                             .flatMap(name => (typeof name === 'string' ? [name] : Object.values(name ?? {})))
-                            .some(name => matchScore(normalize(explicitPhrase), name) === 100),
+                            .some(name => nameScore(explicitPhrase, name, language) === 100),
                     );
                     if (!functionNamed) {
                         continue;
@@ -303,19 +311,16 @@ export class DeviceResolver {
                     matchesValueDomain(capability, domain, language) &&
                     capabilityNameMatches(capability, text, language),
             );
-            const names = [device.displayName, ...(device.aliases[language] ?? [])];
+            const names = deviceNames(device, language);
             let score = 0;
             const reasons: string[] = [];
             const roomMatched = forcedRoomId
                 ? device.roomIds.includes(forcedRoomId)
                 : device.roomIds.some(id =>
-                      roomNames(device, id, language).some(name => {
-                          const room = normalize(name);
-                          return room.length > 0 && ` ${normalized} `.includes(` ${room} `);
-                      }),
+                      roomNames(device, id, language).some(name => mentionsName(text, name, language)),
                   );
             for (const name of names) {
-                const value = matchScore(normalized, name);
+                const value = nameScore(text, name, language);
                 if (value > score) {
                     score = value + (device.aliases[language]?.includes(name) ? 5 : 0);
                     reasons.length = 0;
