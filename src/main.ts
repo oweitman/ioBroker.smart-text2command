@@ -221,6 +221,11 @@ class SmartText2command extends utils.Adapter {
         if (id !== `${this.namespace}.input.text` || !state || state.ack) {
             return;
         }
+        // Confirm the text: the adapter took it, output.status tells how far it is. Without the ack, the
+        // state stays a command that nobody took (admin reports such states)
+        this.setState('input.text', state.val, true).catch(error =>
+            this.log.warn(`Cannot confirm input.text: ${String(error)}`),
+        );
         this.inputQueue = this.inputQueue
             .then(() => this.processInputState(state.val))
             .catch(error => {
