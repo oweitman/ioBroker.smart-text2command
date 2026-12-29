@@ -1234,6 +1234,43 @@ describe('command pipeline', () => {
         expect(writes).to.be.empty;
     });
 
+    it('writes an approved alias and rejects it once the alias points to another state', async () => {
+        const aliasLamp = (target: string): ObjectSnapshot[] => [
+            { id: 'alias.0.lamp', type: 'channel', common: { name: 'Lampe' } },
+            {
+                id: 'alias.0.lamp.SET',
+                type: 'state',
+                common: { role: 'switch.light', type: 'boolean', read: true, write: true, alias: { id: target } },
+            },
+            {
+                id: 'plug.0.a.POWER',
+                type: 'state',
+                common: { role: 'switch', type: 'boolean', read: true, write: true },
+            },
+            {
+                id: 'plug.0.b.POWER',
+                type: 'state',
+                common: { role: 'switch', type: 'boolean', read: true, write: true },
+            },
+        ];
+        const { registry, controller, writes, changeLive } = fixture(aliasLamp('plug.0.a.POWER'));
+        registry.setEnabled('alias.0.lamp', true);
+        registry.approve('alias.0.lamp', 'alias.0.lamp.SET', 'turnOn');
+        const executed = await controller.process(
+            { requestId: 'c1', text: 'Schalte Lampe ein', mode: 'execute' },
+            'admin.0',
+        );
+        expect(executed.actions?.[0].status).to.equal('accepted');
+        expect(writes).to.deep.equal([{ id: 'alias.0.lamp.SET', value: true }]);
+        changeLive(aliasLamp('plug.0.b.POWER'));
+        const moved = await controller.process(
+            { requestId: 'c2', text: 'Schalte Lampe ein', mode: 'execute' },
+            'admin.0',
+        );
+        expect(moved.errorCode).to.equal('CAPABILITY_CHANGED');
+        expect(writes).to.have.length(1);
+    });
+
     it('recognizes an explicitly named unknown room before selecting a device', async () => {
         const objects: ObjectSnapshot[] = [
             ...lamp,

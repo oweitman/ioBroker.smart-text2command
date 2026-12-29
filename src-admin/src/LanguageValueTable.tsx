@@ -16,6 +16,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import languages from '../../resources/languages.json';
 import type { Language } from '../../src/types/api';
+import ClearableTextField from './ClearableTextField';
 
 export interface LanguageRow {
     key: number;
@@ -41,6 +42,7 @@ interface Props {
     valueHeader: string;
     addLabel: string;
     removeLabel: string;
+    clearLabel: string;
     valueLabel: string;
     multiline?: boolean;
     minRows?: number;
@@ -54,6 +56,7 @@ export default function LanguageValueTable({
     valueHeader,
     addLabel,
     removeLabel,
+    clearLabel,
     valueLabel,
     multiline = false,
     minRows,
@@ -108,13 +111,14 @@ export default function LanguageValueTable({
                                     </TextField>
                                 </TableCell>
                                 <TableCell>
-                                    <TextField
+                                    <ClearableTextField
                                         size="small"
                                         fullWidth
                                         multiline={multiline}
                                         minRows={minRows}
                                         value={row.value}
                                         label={valueLabel}
+                                        clearLabel={clearLabel}
                                         onChange={event =>
                                             onChange(
                                                 rows.map(item =>

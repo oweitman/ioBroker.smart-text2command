@@ -2,11 +2,13 @@ import * as utils from '@iobroker/adapter-core';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { MessageRouter } from './api/MessageRouter';
+import { MAX_STATE_RESULT, stateResult } from './api/StateResult';
 import { CommandController } from './commands/CommandController';
 import type { DeviceIO } from './commands/types';
 import { discoverDevices } from './devices/DeviceDiscovery';
 import { DeviceCatalog } from './devices/DeviceCatalog';
 import { isVisibleDevice } from './devices/DeviceVisibility';
+import { controlState } from './devices/DeviceControl';
 import type { ObjectSnapshot } from './devices/types';
 import { DeviceRepository } from './storage/DeviceRepository';
 import { IntentRepository } from './nlp/IntentRepository';
@@ -178,14 +180,11 @@ class SmartText2command extends utils.Adapter {
                 modelVersion: this.modelVersion,
                 deviceCount: this.catalog?.list().filter(isVisibleDevice).length ?? 0,
                 approvedDevices:
-                    this.catalog
-                        ?.list()
-                        .filter(
-                            device =>
-                                isVisibleDevice(device) &&
-                                device.enabled &&
-                                Object.keys(device.approvedCapabilities).length > 0,
-                        ).length ?? 0,
+                    this.catalog?.list().filter(device => isVisibleDevice(device) && controlState(device) === 'ready')
+                        .length ?? 0,
+                pendingDevices:
+                    this.catalog?.list().filter(device => isVisibleDevice(device) && controlState(device) === 'pending')
+                        .length ?? 0,
                 lastError: this.lastError,
             }),
         });
@@ -242,8 +241,8 @@ class SmartText2command extends utils.Adapter {
             );
             const response =
                 result && typeof result === 'object' && 'response' in result ? String(result.response) : '';
-            const serialized = JSON.stringify(result);
-            if (serialized.length > 16_384) {
+            const serialized = stateResult(result);
+            if (serialized.length > MAX_STATE_RESULT) {
                 throw new Error('RESULT_TOO_LARGE');
             }
             await this.setState('output.response', response.slice(0, 2000), true);

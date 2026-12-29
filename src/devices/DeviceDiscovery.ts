@@ -1,4 +1,6 @@
 import { mapCapability } from './CapabilityMapper';
+import { DeviceTypeDetector } from './DeviceType';
+import { isVisibleDevice } from './DeviceVisibility';
 import type { DeviceRecord, ObjectSnapshot } from './types';
 import { supportedLanguages } from '../i18n/LanguageConfig';
 
@@ -97,7 +99,7 @@ export function discoverDevices(objects: ObjectSnapshot[], now = new Date().toIS
         if (object.type !== 'state' || object.id.startsWith('system.')) {
             continue;
         }
-        const capability = mapCapability(object);
+        const capability = mapCapability(object, id => byId.get(id));
         if (!capability && !object.common.role) {
             continue;
         }
@@ -193,9 +195,17 @@ export function discoverDevices(objects: ObjectSnapshot[], now = new Date().toIS
             status: 'needsReview',
         });
     }
+    let types: DeviceTypeDetector | undefined;
     for (const device of devices.values()) {
         if (device.discoveredCapabilities.length > 0) {
             device.status = 'available';
+        }
+        if (isVisibleDevice(device)) {
+            types ??= new DeviceTypeDetector(byId);
+            const deviceType = types.typeOf(device.id);
+            if (deviceType) {
+                device.deviceType = deviceType;
+            }
         }
         device.enumNames = Object.fromEntries(
             [...new Set([...device.roomIds, ...device.functionIds])].map(id => [id, byId.get(id)?.common.name ?? id]),

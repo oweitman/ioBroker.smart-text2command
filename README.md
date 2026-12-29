@@ -281,6 +281,16 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 - add Russian: commands, inflected room and device names, numbers in words, relative commands, answers and admin texts
 - a device with a translated name (`{de: "Stehlampe", ru: "Торшер"}`) is found by its name in every language and named in the language of the request
 - a device is also known by its name for voice assistants (`common.smartName`, as set in iot or the admin)
+- devices in `alias.0` are found: an alias counts when the states it points to exist, and pointing it elsewhere asks for a new approval
+- switches with a role like `switch.light` or `switch.power` are switched on and off (locks and gates are not)
+- the analysis in `output.result` keeps the first entries of long lists instead of failing with `RESULT_TOO_LARGE`
+- the device list shows the icon of the device type (light, dimmer, window …), found by ioBroker's type detector as in iot
+- the device list can be grouped by rooms or functions (without a filter); a switch turns all devices of a group on or off
+- the system intents can be opened to read their examples in every language
+- the admin keeps its tab, the filters and groups of the device list and the language of the test lab in the browser
+- a group of the device list approves the usual actions (on/off, reading) of all its devices at once (after showing every device and action), optionally enabling them
+- the device list is compact and shows per device whether it can be used by voice (off, active without approval, what it may do); switching voice control on approves the usual actions of a device without approvals; filter by this state, hide inactive devices, a hint in the overview about active devices without approval
+- the text fields of the admin have a button (X) that empties them
 
 ### 0.0.17 (2026-11-25)
 

@@ -5,6 +5,8 @@ import type { DeviceCatalog } from '../devices/DeviceCatalog';
 import type { ActionKind, BooleanWordOverrides } from '../devices/types';
 import { capabilityName } from '../devices/CapabilityName';
 import { isVisibleDevice } from '../devices/DeviceVisibility';
+import { type ControlState, controlState } from '../devices/DeviceControl';
+import { type GroupBy, deviceGroups, inGroup, pendingGroupApprovals } from '../devices/DeviceGroups';
 import { defaultLanguage, isSupportedLanguage } from '../i18n/LanguageConfig';
 import type { IntentRepository } from '../nlp/IntentRepository';
 import type { ModelRepository } from '../nlp/ModelRepository';
@@ -129,9 +131,15 @@ export class MessageRouter {
                 const functionId = typeof payload.functionId === 'string' ? payload.functionId.slice(0, 200) : '';
                 const capability = typeof payload.capability === 'string' ? payload.capability.slice(0, 100) : '';
                 const language = isSupportedLanguage(payload.language) ? payload.language : defaultLanguage();
+                const state: ControlState | undefined =
+                    payload.state === 'off' || payload.state === 'pending' || payload.state === 'ready'
+                        ? payload.state
+                        : undefined;
                 const current = this.options.catalog.list().filter(isVisibleDevice);
                 const devices = current.filter(
                     device =>
+                        (!state || controlState(device) === state) &&
+                        (payload.hideInactive !== true || device.enabled) &&
                         (!filter ||
                             device.displayName.toLocaleLowerCase().includes(filter) ||
                             device.id.toLocaleLowerCase().includes(filter) ||
@@ -153,6 +161,8 @@ export class MessageRouter {
                                           capability.toLocaleLowerCase(language),
                                   ))),
                 );
+                const groupBy =
+                    payload.groupBy === 'rooms' || payload.groupBy === 'functions' ? payload.groupBy : undefined;
                 const enumOptions = (
                     kind: 'roomIds' | 'functionIds',
                 ): Array<{ id: string; name: string | Record<string, string> }> =>
@@ -160,9 +170,13 @@ export class MessageRouter {
                         id,
                         name: current.find(device => device.enumNames?.[id])?.enumNames?.[id] ?? id,
                     }));
+                const states: Record<ControlState, number> = { off: 0, pending: 0, ready: 0 };
+                current.forEach(device => states[controlState(device)]++);
                 return {
                     total: devices.length,
                     devices: devices.slice(offset, offset + limit),
+                    states,
+                    ...(groupBy ? { groups: deviceGroups(devices, groupBy) } : {}),
                     rooms: enumOptions('roomIds'),
                     functions: enumOptions('functionIds'),
                     capabilities: [
@@ -217,6 +231,23 @@ export class MessageRouter {
             if (command === 'updateDevice') {
                 return await this.updateDevice(payload);
             }
+            if (command === 'setDevicesEnabled') {
+                return await this.setDevicesEnabled(payload);
+            }
+            if (command === 'setVoiceControl') {
+                const deviceId = this.string(payload.deviceId);
+                if (typeof payload.on !== 'boolean') {
+                    throw new Error('Invalid voice control value');
+                }
+                if (!this.options.catalog.list().some(device => device.id === deviceId && isVisibleDevice(device))) {
+                    throw new Error('Unknown device');
+                }
+                await this.options.catalog.setVoiceControl(deviceId, payload.on);
+                return { status: 'updated' };
+            }
+            if (command === 'approveDeviceGroup') {
+                return await this.approveDeviceGroup(payload);
+            }
             if (command === 'listIntents') {
                 return { intents: [...systemIntents(), ...this.options.getUserIntents()] };
             }
@@ -268,6 +299,72 @@ export class MessageRouter {
         } catch (error) {
             return { error: error instanceof Error ? error.message : 'UNKNOWN_ERROR' };
         }
+    }
+
+    /** The room (`room`) or function (`functionId`) a group command is for: exactly one of them. */
+    private deviceGroup(payload: Payload): { by: GroupBy; id: string } {
+        if ((payload.room === undefined) === (payload.functionId === undefined)) {
+            throw new Error('Invalid device group');
+        }
+        const by: GroupBy = payload.room !== undefined ? 'rooms' : 'functions';
+        return { by, id: this.string(by === 'rooms' ? payload.room : payload.functionId) };
+    }
+
+    /** Switch all shown devices of one room or function on or off: `{room | functionId, enabled}`. */
+    private async setDevicesEnabled(payload: Payload): Promise<unknown> {
+        const { by, id } = this.deviceGroup(payload);
+        if (typeof payload.enabled !== 'boolean') {
+            throw new Error('Invalid device group');
+        }
+        const deviceIds = this.options.catalog
+            .list()
+            .filter(device => isVisibleDevice(device) && inGroup(device, by, id))
+            .map(device => device.id);
+        await this.options.catalog.setEnabledMany(deviceIds, payload.enabled);
+        return { status: 'updated', count: deviceIds.length };
+    }
+
+    /**
+     * Approve the usual actions of the devices of one room or function (on/off, reading, see `defaultApprovals`):
+     * `{room | functionId}` lists what is not approved yet (`items` with the device, its state and the action),
+     * `{room | functionId, items, enable}` approves these items (only those still pending in the group) and, with
+     * `enable`, switches their devices on.
+     */
+    private async approveDeviceGroup(payload: Payload): Promise<unknown> {
+        const { by, id } = this.deviceGroup(payload);
+        const devices = this.options.catalog.list().filter(isVisibleDevice);
+        const pending = pendingGroupApprovals(devices, by, id);
+        if (payload.items === undefined) {
+            const byId = new Map(devices.map(device => [device.id, device]));
+            return {
+                items: pending.map(item => ({
+                    ...item,
+                    deviceName: byId.get(item.deviceId)?.displayName ?? item.deviceId,
+                    enabled: !!byId.get(item.deviceId)?.enabled,
+                })),
+            };
+        }
+        if (
+            !Array.isArray(payload.items) ||
+            payload.items.length > 1000 ||
+            (payload.enable !== undefined && typeof payload.enable !== 'boolean')
+        ) {
+            throw new Error('Invalid approvals');
+        }
+        const wanted = new Set(
+            payload.items.map(item => {
+                if (!item || typeof item !== 'object' || Array.isArray(item)) {
+                    throw new Error('Invalid approvals');
+                }
+                const entry = item as Payload;
+                return `${this.string(entry.deviceId)}|${this.string(entry.stateId)}|${this.string(entry.action)}`;
+            }),
+        );
+        const approvals = pending.filter(item => wanted.has(`${item.deviceId}|${item.stateId}|${item.action}`));
+        if (approvals.length) {
+            await this.options.catalog.approveAcross(approvals, payload.enable === true);
+        }
+        return { status: 'updated', count: approvals.length };
     }
 
     private async updateDevice(payload: Payload): Promise<unknown> {

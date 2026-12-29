@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DeviceTypeIcon } from '@iobroker/gui-components';
 import {
     Alert,
-    Badge,
     Box,
     Button,
     ButtonBase,
@@ -44,9 +44,9 @@ import MeetingRoomIcon from '@mui/icons-material/MeetingRoom';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import TouchAppIcon from '@mui/icons-material/TouchApp';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import EditIcon from '@mui/icons-material/Edit';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ImportContactsIcon from '@mui/icons-material/ImportContacts';
+import BlockIcon from '@mui/icons-material/Block';
 import type { AdminApi } from '../../src/shared/AdminApi';
 import { normalizeIntentDraft, parseAliases, validateApproval, validateIntentDraft } from '../../src/shared/AdminForms';
 import type { DeviceRecord, Capability, ActionKind } from '../../src/devices/types';
@@ -54,12 +54,15 @@ import type { RelativeProfiles } from '../../src/commands/RelativeValue';
 import type { CustomColor } from '../../src/commands/NamedColors';
 import { CustomColorsEditor, ProfileDialog, profileKeysFor, relativeWords } from './RelativeSettings';
 import { capabilityName as displayCapabilityName } from '../../src/devices/CapabilityName';
+import { type ControlState, controlAbilities, controlState, defaultApprovals } from '../../src/devices/DeviceControl';
+import { deviceLabel } from '../../src/devices/DeviceNames';
 import type { IntentDefinition, SendToIntentAction } from '../../src/nlp/types';
 import type { CommandResult } from '../../src/commands/types';
 import type { TestLabSession, TestLabSessionSummary } from '../../src/storage/TestLabHistoryRepository';
 import type { Language } from '../../src/types/api';
 import LanguageValueTable, { languageOptions, rowsFromValues, valuesFromRows } from './LanguageValueTable';
 import type { LanguageRow } from './LanguageValueTable';
+import ClearableTextField from './ClearableTextField';
 
 type Page = 'dashboard' | 'devices' | 'intents' | 'training' | 'test' | 'settings';
 type Diagnostics = {
@@ -67,6 +70,8 @@ type Diagnostics = {
     modelVersion?: string;
     deviceCount?: number;
     approvedDevices?: number;
+    /** active devices without any approved action: they do not react to commands */
+    pendingDevices?: number;
     lastError?: string;
 };
 type Training = {
@@ -79,9 +84,23 @@ type Training = {
     error?: string;
 };
 type EnumOption = { id: string; name: string | Record<string, string> };
+type GroupBy = '' | 'rooms' | 'functions';
+/** A room or function with its devices: how many there are, how many are active and how many of them usable. */
+type DeviceGroupSummary = EnumOption & { total: number; enabled: number; ready: number };
+/** A usual action (on/off, reading) of a device in a group that is not approved yet. */
+type GroupApprovalItem = {
+    deviceId: string;
+    stateId: string;
+    action: ActionKind;
+    deviceName: string;
+    enabled: boolean;
+};
 type DeviceList = {
     total: number;
     devices: DeviceRecord[];
+    groups?: DeviceGroupSummary[];
+    /** how many of all shown devices are off, active without approvals and usable */
+    states?: Record<ControlState, number>;
     rooms?: EnumOption[];
     functions?: EnumOption[];
     capabilities?: string[];
@@ -160,46 +179,366 @@ function availableActions(capability: Capability): ActionKind[] {
     );
 }
 
-function BulkActionIcon({ scope, revoke }: { scope: 'read' | 'write' | 'all'; revoke: boolean }): React.JSX.Element {
-    return (
-        <Box
-            component="span"
-            sx={{ display: 'inline-flex', color: revoke ? 'error.main' : 'success.main' }}
-        >
-            {scope === 'write' ? (
-                <EditIcon fontSize="small" />
-            ) : scope === 'read' ? (
-                <ImportContactsIcon fontSize="small" />
-            ) : (
-                <Badge
-                    badgeContent={<EditIcon sx={{ fontSize: 11 }} />}
-                    overlap="circular"
-                    anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                    sx={{
-                        '& .MuiBadge-badge': {
-                            minWidth: 15,
-                            height: 15,
-                            padding: 0,
-                            right: 1,
-                            bottom: 1,
-                            color: 'inherit',
-                            backgroundColor: 'background.paper',
-                        },
-                    }}
-                >
-                    <ImportContactsIcon fontSize="small" />
-                </Badge>
-            )}
-        </Box>
-    );
-}
-
 interface Props {
     api: AdminApi;
     defaultLanguage: Language;
     onDefaultLanguage: (value: Language) => void;
     recordExternalHistory: boolean;
     onRecordExternalHistory: (value: boolean) => void;
+}
+
+const NO_GROUP = '__none__';
+const STORAGE_PREFIX = 'smart-text2command.';
+
+const isString = (value: unknown): value is string => typeof value === 'string';
+const isGroupBy = (value: unknown): value is GroupBy => value === '' || value === 'rooms' || value === 'functions';
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+/** The filter by voice control: all, usable, active without approval, off. */
+type StateFilter = '' | ControlState;
+const isStateFilter = (value: unknown): value is StateFilter =>
+    value === '' || value === 'ready' || value === 'pending' || value === 'off';
+
+/** State the browser keeps (localStorage), so the admin opens as it was left; `accept` checks a kept value. */
+function useStoredState<T>(
+    key: string,
+    initial: T,
+    accept: (value: unknown) => value is T,
+): [T, React.Dispatch<React.SetStateAction<T>>] {
+    const [value, setValue] = useState<T>(() => {
+        try {
+            const stored = window.localStorage.getItem(STORAGE_PREFIX + key);
+            if (stored !== null) {
+                let parsed: unknown;
+                try {
+                    parsed = JSON.parse(stored);
+                } catch {
+                    // kept as plain text by an earlier version
+                    parsed = stored;
+                }
+                if (accept(parsed)) {
+                    return parsed;
+                }
+            }
+        } catch {
+            // no storage in this browser
+        }
+        return initial;
+    });
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+        } catch {
+            // not kept
+        }
+    }, [key, value]);
+    return [value, setValue];
+}
+
+/** One room or function: a switch for all its devices; its devices are loaded when it is opened. */
+/** "8 usable · 3 without approval · 7 off": the parts that are not zero. */
+function StateCounts({
+    ready,
+    pending,
+    off,
+    language,
+}: {
+    ready: number;
+    pending: number;
+    off: number;
+    language: Language;
+}): React.JSX.Element {
+    const t = labels(language);
+    const parts = [
+        { count: ready, key: 'ui.count_ready', color: 'success.main' },
+        { count: pending, key: 'ui.count_pending', color: 'warning.main' },
+        { count: off, key: 'ui.count_off', color: 'text.secondary' },
+    ].filter(part => part.count > 0);
+    return (
+        <Typography
+            component="span"
+            variant="body2"
+        >
+            {parts.map((part, index) => (
+                <React.Fragment key={part.key}>
+                    {index > 0 && (
+                        <Box
+                            component="span"
+                            sx={{ color: 'text.secondary' }}
+                        >
+                            {' · '}
+                        </Box>
+                    )}
+                    <Box
+                        component="span"
+                        sx={{ color: part.color }}
+                    >
+                        {t(part.key).replace('{count}', String(part.count))}
+                    </Box>
+                </React.Fragment>
+            ))}
+        </Typography>
+    );
+}
+
+function DeviceGroupSection({
+    api,
+    by,
+    group,
+    label,
+    language,
+    version,
+    hideInactive,
+    open,
+    onToggle,
+    onEnable,
+    onApprove,
+    onError,
+    renderDevice,
+}: {
+    api: AdminApi;
+    by: 'rooms' | 'functions';
+    group: DeviceGroupSummary;
+    label: string;
+    language: Language;
+    version: number;
+    hideInactive: boolean;
+    open: boolean;
+    onToggle: () => void;
+    onEnable: (enabled: boolean) => Promise<void>;
+    onApprove: (items: GroupApprovalItem[], enable: boolean) => Promise<void>;
+    onError: (message: string) => void;
+    renderDevice: (device: DeviceRecord) => React.JSX.Element;
+}): React.JSX.Element {
+    const t = labels(language);
+    const [page, setPage] = useState(1);
+    const [list, setList] = useState<DeviceList>();
+    // the dialog to approve on/off of the switches: what is pending, which devices are chosen, whether to enable them
+    const [approval, setApproval] = useState<{ items: GroupApprovalItem[]; chosen: string[]; enable: boolean }>();
+    const openApproval = async (): Promise<void> => {
+        try {
+            const { items } = await api.call<{ items: GroupApprovalItem[] }>('approveDeviceGroup', {
+                [by === 'rooms' ? 'room' : 'functionId']: group.id,
+            });
+            setApproval({ items, chosen: [...new Set(items.map(item => item.deviceId))], enable: true });
+        } catch (error) {
+            onError(displayError(error));
+        }
+    };
+    const approvalDevices = approval
+        ? [...new Set(approval.items.map(item => item.deviceId))].map(deviceId => ({
+              deviceId,
+              items: approval.items.filter(item => item.deviceId === deviceId),
+          }))
+        : [];
+    const chosenItems = approval ? approval.items.filter(item => approval.chosen.includes(item.deviceId)) : [];
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        let current = true;
+        api.call<DeviceList>('listDevices', {
+            offset: (page - 1) * 50,
+            limit: 50,
+            [by === 'rooms' ? 'room' : 'functionId']: group.id,
+            language,
+            hideInactive,
+        })
+            .then(result => current && setList(result))
+            .catch(error => onError(displayError(error)));
+        return () => {
+            current = false;
+        };
+    }, [api, by, group.id, open, page, version, language, hideInactive, onError]);
+    const allEnabled = group.total > 0 && group.enabled === group.total;
+    // some on, some off: a click turns all of them on
+    const someEnabled = group.enabled > 0 && !allEnabled;
+    return (
+        <Card
+            variant="outlined"
+            sx={{ mb: 1 }}
+        >
+            <CardContent sx={{ py: 1, '&:last-child': { pb: 1 } }}>
+                <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1}
+                    sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+                >
+                    <ButtonBase
+                        component="button"
+                        type="button"
+                        aria-expanded={open}
+                        onClick={onToggle}
+                        sx={{
+                            display: 'flex',
+                            flexGrow: 1,
+                            justifyContent: 'space-between',
+                            minWidth: 0,
+                            p: 0.5,
+                            borderRadius: 1,
+                            textAlign: 'left',
+                        }}
+                    >
+                        <Stack
+                            direction="row"
+                            spacing={1}
+                            sx={{ alignItems: 'center', minWidth: 0 }}
+                        >
+                            {by === 'rooms' ? <MeetingRoomIcon fontSize="small" /> : <CategoryIcon fontSize="small" />}
+                            <Typography variant="h6">{label}</Typography>
+                            <StateCounts
+                                ready={group.ready}
+                                pending={group.enabled - group.ready}
+                                off={group.total - group.enabled}
+                                language={language}
+                            />
+                        </Stack>
+                        {open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                    </ButtonBase>
+                    <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: 'center' }}
+                    >
+                        <Button
+                            size="small"
+                            startIcon={<CheckCircleIcon />}
+                            onClick={() => void openApproval()}
+                        >
+                            {t('ui.group_approve_all')}
+                        </Button>
+                        <FormControlLabel
+                            label={t('ui.all_enabled')}
+                            control={
+                                <Checkbox
+                                    checked={allEnabled}
+                                    indeterminate={someEnabled}
+                                    onChange={() => void onEnable(!allEnabled)}
+                                />
+                            }
+                        />
+                    </Stack>
+                </Stack>
+                <Collapse
+                    in={open}
+                    unmountOnExit
+                >
+                    <Box sx={{ mt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+                        {list ? list.devices.map(renderDevice) : <CircularProgress size={24} />}
+                        {list && list.total > 50 && (
+                            <Pagination
+                                count={Math.ceil(list.total / 50)}
+                                page={page}
+                                onChange={(_event, value) => setPage(value)}
+                            />
+                        )}
+                    </Box>
+                </Collapse>
+            </CardContent>
+            <Dialog
+                open={!!approval}
+                onClose={() => setApproval(undefined)}
+                maxWidth="md"
+                fullWidth
+            >
+                <DialogTitle>
+                    {t('ui.group_approve_all')}: {label}
+                </DialogTitle>
+                <DialogContent>
+                    {approval && !approval.items.length ? (
+                        <Typography>{t('ui.group_approve_nothing')}</Typography>
+                    ) : (
+                        <Stack spacing={1}>
+                            <Alert severity="info">{t('ui.group_approve_hint')}</Alert>
+                            {approvalDevices.map(entry => (
+                                <Stack
+                                    key={entry.deviceId}
+                                    direction="row"
+                                    spacing={1}
+                                    sx={{ alignItems: 'flex-start' }}
+                                >
+                                    <Checkbox
+                                        checked={!!approval?.chosen.includes(entry.deviceId)}
+                                        onChange={event =>
+                                            setApproval(
+                                                current =>
+                                                    current && {
+                                                        ...current,
+                                                        chosen: event.target.checked
+                                                            ? [...current.chosen, entry.deviceId]
+                                                            : current.chosen.filter(id => id !== entry.deviceId),
+                                                    },
+                                            )
+                                        }
+                                    />
+                                    <Box sx={{ minWidth: 0, pt: 1 }}>
+                                        <Stack
+                                            direction="row"
+                                            spacing={1}
+                                            sx={{ alignItems: 'center' }}
+                                        >
+                                            <Typography>{entry.items[0].deviceName}</Typography>
+                                            {!entry.items[0].enabled && (
+                                                <Chip
+                                                    size="small"
+                                                    label={t('ui.not_enabled')}
+                                                />
+                                            )}
+                                        </Stack>
+                                        {[...new Set(entry.items.map(item => item.stateId))].map(stateId => (
+                                            <Typography
+                                                key={stateId}
+                                                variant="body2"
+                                                color="text.secondary"
+                                                sx={{ wordBreak: 'break-all' }}
+                                            >
+                                                {stateId}:{' '}
+                                                {entry.items
+                                                    .filter(item => item.stateId === stateId)
+                                                    .map(item => actionName(item.action, language))
+                                                    .join(', ')}
+                                            </Typography>
+                                        ))}
+                                    </Box>
+                                </Stack>
+                            ))}
+                            {chosenItems.some(item => !item.enabled) && (
+                                <FormControlLabel
+                                    label={t('ui.group_approve_enable')}
+                                    control={
+                                        <Checkbox
+                                            checked={!!approval?.enable}
+                                            onChange={event =>
+                                                setApproval(
+                                                    current => current && { ...current, enable: event.target.checked },
+                                                )
+                                            }
+                                        />
+                                    }
+                                />
+                            )}
+                        </Stack>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setApproval(undefined)}>{t('ui.cancel')}</Button>
+                    {!!approval?.items.length && (
+                        <Button
+                            variant="contained"
+                            disabled={!chosenItems.length}
+                            onClick={() => {
+                                const enable = !!approval?.enable;
+                                setApproval(undefined);
+                                void onApprove(chosenItems, enable);
+                            }}
+                        >
+                            {t('ui.approve_selected')} ({chosenItems.length})
+                        </Button>
+                    )}
+                </DialogActions>
+            </Dialog>
+        </Card>
+    );
 }
 
 function labels(language: Language): (key: string) => string {
@@ -227,6 +566,7 @@ function DeviceCard({
     expanded,
     onToggle,
     update,
+    onVoiceControl,
     onError,
     globalProfiles,
 }: {
@@ -235,6 +575,8 @@ function DeviceCard({
     expanded: boolean;
     onToggle: () => void;
     update: (payload: Record<string, unknown>) => Promise<boolean>;
+    /** voice control on: enable the device and, without approvals, approve its usual actions; off: disable it */
+    onVoiceControl: (on: boolean) => Promise<boolean>;
     onError: (message: string) => void;
     globalProfiles: RelativeProfiles;
 }): React.JSX.Element {
@@ -358,6 +700,37 @@ function DeviceCard({
             onError(displayError(error));
         }
     };
+    const readOnly = async (): Promise<void> => {
+        const grant = availableApprovals.filter(item => isReadAction(item.action));
+        const revoke = approvedActions.filter(item => !isReadAction(item.action));
+        try {
+            for (const item of grant) {
+                validateApproval(device, item.capability.stateId, item.action);
+            }
+        } catch (error) {
+            onError(displayError(error));
+            return;
+        }
+        const entries = (items: typeof grant): Array<{ stateId: string; action: ActionKind }> =>
+            items.map(item => ({ stateId: item.capability.stateId, action: item.action }));
+        if (grant.length && !(await update({ deviceId: device.id, approvals: entries(grant) }))) {
+            return;
+        }
+        if (revoke.length) {
+            await update({ deviceId: device.id, revocations: entries(revoke) });
+        }
+    };
+    const state = controlState(device);
+    const usual = defaultApprovals(device);
+    const label = deviceLabel(device, language);
+    const stateLabel =
+        state === 'off'
+            ? t('ui.voice_off')
+            : state === 'pending'
+              ? t('ui.voice_pending')
+              : controlAbilities(device)
+                    .map(ability => t(`ui.ability_${ability}`))
+                    .join(' · ');
     const changeApproval = (capability: Capability, action: ActionKind, approved: boolean): void => {
         try {
             if (!approved) {
@@ -372,20 +745,17 @@ function DeviceCard({
         }
     };
     return (
-        <Card
-            variant="outlined"
-            sx={{ mb: 2 }}
-        >
-            <CardContent>
+        <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 1 }}>
+            <Box>
                 <Stack
                     direction={{ xs: 'column', sm: 'row' }}
                     spacing={1}
-                    sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+                    sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, py: 0.25 }}
                 >
                     <ButtonBase
                         component="button"
                         type="button"
-                        aria-label={`${expanded ? t('ui.collapse_device') : t('ui.expand_device')}: ${device.displayName}`}
+                        aria-label={`${expanded ? t('ui.collapse_device') : t('ui.expand_device')}: ${label}`}
                         aria-expanded={expanded}
                         onClick={onToggle}
                         sx={{
@@ -401,56 +771,75 @@ function DeviceCard({
                     >
                         <Stack
                             direction="row"
-                            spacing={1}
+                            spacing={1.5}
                             sx={{ alignItems: 'center', minWidth: 0 }}
                         >
-                            {device.discoveredCapabilities[0] ? (
+                            {device.deviceType ? (
+                                <DeviceTypeIcon
+                                    type={device.deviceType as React.ComponentProps<typeof DeviceTypeIcon>['type']}
+                                    title
+                                    style={{ width: 20, height: 20, flexShrink: 0 }}
+                                />
+                            ) : device.discoveredCapabilities[0] ? (
                                 capabilityIcon(device.discoveredCapabilities[0].kind)
                             ) : (
                                 <DeviceHubIcon fontSize="small" />
                             )}
-                            <Typography
-                                variant="h6"
-                                sx={{ overflowWrap: 'anywhere' }}
-                            >
-                                {device.displayName} ({device.id})
-                            </Typography>
+                            <Box sx={{ minWidth: 0 }}>
+                                <Typography sx={{ overflowWrap: 'anywhere', lineHeight: 1.3 }}>{label}</Typography>
+                                <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ display: 'block', overflowWrap: 'anywhere', lineHeight: 1.3 }}
+                                >
+                                    {label !== device.displayName ? `${device.displayName} · ` : ''}
+                                    {device.id}
+                                </Typography>
+                            </Box>
                         </Stack>
                         {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
                     </ButtonBase>
                     <Stack
                         direction="row"
                         spacing={1}
-                        sx={{ alignItems: 'center' }}
+                        // one width for all rows: the arrows to expand stay in one column
+                        sx={{ alignItems: 'center', flexShrink: 0, justifyContent: 'flex-end', minWidth: { sm: 230 } }}
                     >
-                        <Chip
-                            size="small"
-                            label={
-                                device.status === 'needsReview'
-                                    ? t('ui.review_needed')
-                                    : device.status === 'missing'
-                                      ? t('ui.missing')
-                                      : t('ui.available')
+                        {device.status !== 'available' && (
+                            <Chip
+                                size="small"
+                                label={device.status === 'needsReview' ? t('ui.review_needed') : t('ui.missing')}
+                                color={device.status === 'needsReview' ? 'warning' : 'error'}
+                            />
+                        )}
+                        <Tooltip
+                            title={
+                                state === 'pending'
+                                    ? usual.length
+                                        ? t('ui.voice_pending_click')
+                                        : t('ui.voice_pending_open')
+                                    : ''
                             }
-                            color={
-                                device.status === 'needsReview'
-                                    ? 'warning'
-                                    : device.status === 'missing'
-                                      ? 'error'
-                                      : 'default'
-                            }
-                        />
-                        <FormControlLabel
-                            label={t('ui.enabled')}
-                            control={
-                                <Switch
-                                    checked={device.enabled}
-                                    onChange={event =>
-                                        void update({ deviceId: device.id, enabled: event.target.checked })
-                                    }
-                                />
-                            }
-                        />
+                        >
+                            <Chip
+                                size="small"
+                                label={stateLabel}
+                                color={state === 'ready' ? 'success' : state === 'pending' ? 'warning' : 'default'}
+                                variant={state === 'off' ? 'outlined' : 'filled'}
+                                onClick={
+                                    state === 'pending'
+                                        ? () => (usual.length ? void onVoiceControl(true) : !expanded && onToggle())
+                                        : undefined
+                                }
+                            />
+                        </Tooltip>
+                        <Tooltip title={t('ui.voice_control_switch')}>
+                            <Switch
+                                checked={device.enabled}
+                                slotProps={{ input: { 'aria-label': `${t('ui.voice_control')}: ${label}` } }}
+                                onChange={event => void onVoiceControl(event.target.checked)}
+                            />
+                        </Tooltip>
                     </Stack>
                 </Stack>
                 <Collapse
@@ -460,7 +849,7 @@ function DeviceCard({
                     <Stack
                         direction="row"
                         spacing={1}
-                        sx={{ mt: 1, flexWrap: 'wrap', gap: 1 }}
+                        sx={{ mt: 1, mx: 0.5, flexWrap: 'wrap', gap: 1 }}
                     >
                         {device.roomIds.map(id => (
                             <Chip
@@ -524,56 +913,40 @@ function DeviceCard({
                         <Typography variant="subtitle1">{t('ui.action_approvals')}</Typography>
                         <Stack
                             direction="row"
-                            spacing={2}
-                            sx={{ mb: 2, flexWrap: 'wrap', gap: 1 }}
+                            spacing={1}
+                            sx={{ mb: 2, mt: 0.5, flexWrap: 'wrap', gap: 1 }}
                         >
-                            {[
-                                { scope: 'read' as const, label: t('ui.read'), show: hasReadActions },
-                                { scope: 'write' as const, label: t('ui.write'), show: hasWriteActions },
-                                {
-                                    scope: 'all' as const,
-                                    label: t('ui.read_and_write'),
-                                    show: hasReadActions && hasWriteActions,
-                                },
-                            ]
-                                .filter(item => item.show)
-                                .map(item => (
-                                    <Stack
-                                        key={item.scope}
-                                        direction="row"
-                                        spacing={0.5}
-                                        sx={{ alignItems: 'center' }}
-                                    >
-                                        <Typography variant="body2">{item.label}</Typography>
-                                        {(['grant', 'revoke'] as const).map(operation => {
-                                            const count = countBatch(item.scope, operation);
-                                            const title =
-                                                operation === 'grant'
-                                                    ? `${t('ui.approve_together')}: ${item.label} (${count})`
-                                                    : `${t('ui.revoke_together')}: ${item.label} (${count})`;
-                                            return (
-                                                <Tooltip
-                                                    key={operation}
-                                                    title={title}
-                                                >
-                                                    <span>
-                                                        <IconButton
-                                                            size="small"
-                                                            aria-label={title}
-                                                            disabled={count === 0}
-                                                            onClick={() => changeBatch(item.scope, operation)}
-                                                        >
-                                                            <BulkActionIcon
-                                                                scope={item.scope}
-                                                                revoke={operation === 'revoke'}
-                                                            />
-                                                        </IconButton>
-                                                    </span>
-                                                </Tooltip>
-                                            );
-                                        })}
-                                    </Stack>
-                                ))}
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                color="success"
+                                startIcon={<CheckCircleIcon />}
+                                disabled={countBatch('all', 'grant') === 0}
+                                onClick={() => changeBatch('all', 'grant')}
+                            >
+                                {t('ui.approve_all')} ({countBatch('all', 'grant')})
+                            </Button>
+                            {hasReadActions && hasWriteActions && (
+                                <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<ImportContactsIcon />}
+                                    disabled={countBatch('read', 'grant') === 0 && countBatch('write', 'revoke') === 0}
+                                    onClick={() => void readOnly()}
+                                >
+                                    {t('ui.approve_read_only')}
+                                </Button>
+                            )}
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                startIcon={<BlockIcon />}
+                                disabled={countBatch('all', 'revoke') === 0}
+                                onClick={() => changeBatch('all', 'revoke')}
+                            >
+                                {t('ui.revoke_all')} ({countBatch('all', 'revoke')})
+                            </Button>
                         </Stack>
                     </Box>
                     {device.discoveredCapabilities.map(capability => (
@@ -696,6 +1069,7 @@ function DeviceCard({
                                     valueLabel={t('ui.alias_names')}
                                     addLabel={t('ui.add_language')}
                                     removeLabel={t('ui.remove_language')}
+                                    clearLabel={t('ui.clear_field')}
                                 />
                                 <Button
                                     variant="outlined"
@@ -764,10 +1138,11 @@ function DeviceCard({
                                                 sx={{ mt: 1 }}
                                             >
                                                 {(['true', 'false'] as const).map(key => (
-                                                    <TextField
+                                                    <ClearableTextField
                                                         key={key}
                                                         size="small"
                                                         label={t(`ui.boolean_word_${key}`)}
+                                                        clearLabel={t('ui.clear_field')}
                                                         value={
                                                             booleanWords[capability.stateId]?.[booleanLanguage]?.[
                                                                 key
@@ -813,8 +1188,8 @@ function DeviceCard({
                         update({ deviceId: device.id, stateId: relativeStateId, relativeProfiles: profiles })
                     }
                 />
-            </CardContent>
-        </Card>
+            </Box>
+        </Box>
     );
 }
 
@@ -826,7 +1201,9 @@ export default function AdminPanel({
     onRecordExternalHistory,
 }: Props): React.JSX.Element {
     const t = labels(defaultLanguage);
-    const [page, setPage] = useState<Page>('dashboard');
+    const [page, setPage] = useStoredState<Page>('page', 'dashboard', (value): value is Page =>
+        pages.includes(value as Page),
+    );
     const [diagnostics, setDiagnostics] = useState<Diagnostics>({});
     const [training, setTraining] = useState<Training>({ status: 'idle' });
     const [deviceList, setDeviceList] = useState<DeviceList>({ total: 0, devices: [] });
@@ -836,12 +1213,27 @@ export default function AdminPanel({
     }>({ profiles: {}, customColors: [] });
     const [globalProfileOpen, setGlobalProfileOpen] = useState(false);
     const [intents, setIntents] = useState<IntentDefinition[]>([]);
-    const [filter, setFilter] = useState('');
-    const [room, setRoom] = useState('');
-    const [functionId, setFunctionId] = useState('');
-    const [capability, setCapability] = useState('');
+    const [filter, setFilter] = useStoredState('filter', '', isString);
+    const [room, setRoom] = useStoredState('room', '', isString);
+    const [functionId, setFunctionId] = useStoredState('functionId', '', isString);
+    const [capability, setCapability] = useStoredState('capability', '', isString);
+    const [groupBy, setGroupBy] = useStoredState<GroupBy>('groupBy', '', isGroupBy);
+    const [stateFilter, setStateFilter] = useStoredState<StateFilter>('stateFilter', '', isStateFilter);
+    // a view, not a filter: groups stay; showing the devices that are off asks for them, so it does not apply then
+    const [hideInactive, setHideInactive] = useStoredState('hideInactive', false, isBoolean);
+    const hiding = hideInactive && stateFilter !== 'off';
+    // the opened groups as `rooms:<id>` or `functions:<id>`
+    const [openGroups, setOpenGroups] = useStoredState<string[]>('openGroups', [], isStringList);
+    const [listVersion, setListVersion] = useState(0);
+    // Groups only without a filter: a filter shows the matching devices as one list.
+    const filtered = !!(filter || room || functionId || capability || stateFilter);
+    const grouped = !!groupBy && !filtered;
     const [devicePage, setDevicePage] = useState(1);
-    const [expandAllDevices, setExpandAllDevices] = useState(false);
+    const [expandAllDevices, setExpandAllDevices] = useStoredState(
+        'expandAllDevices',
+        false,
+        (value): value is boolean => typeof value === 'boolean',
+    );
     const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -864,7 +1256,11 @@ export default function AdminPanel({
                     room,
                     functionId,
                     capability,
+                    ...(stateFilter ? { state: stateFilter } : {}),
+                    hideInactive: hiding,
                     language: defaultLanguage,
+                    // grouped: only the groups and the options of the filters, a group loads its own devices
+                    ...(grouped ? { groupBy, limit: 1 } : {}),
                 }),
                 api.call<Diagnostics>('getDiagnostics'),
                 api.call<Training>('getTrainingStatus'),
@@ -874,12 +1270,13 @@ export default function AdminPanel({
                 api.call<{ profiles: RelativeProfiles; customColors: CustomColor[] }>('getRelativeSettings'),
             ]);
             setDeviceList(devices);
+            setListVersion(current => current + 1);
             setDiagnostics(status);
             setTraining(model);
             setIntents(listed.intents);
             setRelativeSettings(relative);
         },
-        [api, filter, room, functionId, capability, defaultLanguage],
+        [api, filter, room, functionId, capability, stateFilter, hiding, defaultLanguage, grouped, groupBy],
     );
 
     useEffect(() => {
@@ -1004,8 +1401,60 @@ export default function AdminPanel({
         }
     }
 
+    useEffect(() => {
+        // a kept filter for a room, function or capability that no device has any more shows nothing: drop it
+        const gone = (value: string, options: string[] | undefined): boolean =>
+            !!value &&
+            value !== NO_GROUP &&
+            !!options?.length &&
+            !options.some(option => option.toLocaleLowerCase() === value.toLocaleLowerCase());
+        if (
+            gone(
+                room,
+                deviceList.rooms?.map(item => item.id),
+            )
+        ) {
+            setRoom('');
+        }
+        if (
+            gone(
+                functionId,
+                deviceList.functions?.map(item => item.id),
+            )
+        ) {
+            setFunctionId('');
+        }
+        if (gone(capability, deviceList.capabilities)) {
+            setCapability('');
+        }
+    }, [deviceList, room, functionId, capability, setRoom, setFunctionId, setCapability]);
     const roomOptions = useMemo(() => deviceList.rooms ?? [], [deviceList.rooms]);
     const functionOptions = useMemo(() => deviceList.functions ?? [], [deviceList.functions]);
+    const renderDevice = (device: DeviceRecord): React.JSX.Element => (
+        <DeviceCard
+            key={device.id}
+            device={device}
+            globalProfiles={relativeSettings.profiles}
+            language={defaultLanguage}
+            expanded={expandedOverrides[device.id] ?? expandAllDevices}
+            onToggle={() =>
+                setExpandedOverrides(current => ({
+                    ...current,
+                    [device.id]: !(current[device.id] ?? expandAllDevices),
+                }))
+            }
+            onError={setError}
+            update={payload => mutateResult('updateDevice', payload, t('ui.device_saved'))}
+            onVoiceControl={on => mutateResult('setVoiceControl', { deviceId: device.id, on }, t('ui.device_saved'))}
+        />
+    );
+    const groupLabel = (group: DeviceGroupSummary): string =>
+        group.id === NO_GROUP
+            ? t(groupBy === 'rooms' ? 'ui.without_room' : 'ui.without_function')
+            : enumLabel(group.name, group.id, defaultLanguage);
+    const sortedGroups = [...(deviceList.groups ?? [])].sort((a, b) =>
+        a.id === NO_GROUP ? 1 : b.id === NO_GROUP ? -1 : groupLabel(a).localeCompare(groupLabel(b), defaultLanguage),
+    );
     const allVisibleExpanded =
         deviceList.devices.length > 0 &&
         deviceList.devices.every(device => expandedOverrides[device.id] ?? expandAllDevices);
@@ -1066,6 +1515,26 @@ export default function AdminPanel({
                             </CardContent>
                         </Card>
                     </Stack>
+                    {!!diagnostics.pendingDevices && (
+                        <Alert
+                            severity="warning"
+                            action={
+                                <Button
+                                    color="inherit"
+                                    size="small"
+                                    onClick={() => {
+                                        setStateFilter('pending');
+                                        setDevicePage(1);
+                                        setPage('devices');
+                                    }}
+                                >
+                                    {t('ui.show_devices')}
+                                </Button>
+                            }
+                        >
+                            {t('ui.pending_devices_hint').replace('{count}', String(diagnostics.pendingDevices))}
+                        </Alert>
+                    )}
                     {diagnostics.lastError && <Alert severity="error">{diagnostics.lastError}</Alert>}
                     <Button
                         sx={{ alignSelf: 'start' }}
@@ -1084,9 +1553,10 @@ export default function AdminPanel({
                         spacing={1}
                         sx={{ mb: 2 }}
                     >
-                        <TextField
+                        <ClearableTextField
                             size="small"
                             label={t('ui.search_devices')}
+                            clearLabel={t('ui.clear_field')}
                             value={filter}
                             onChange={event => {
                                 setFilter(event.target.value);
@@ -1140,6 +1610,22 @@ export default function AdminPanel({
                         <TextField
                             size="small"
                             select
+                            label={t('ui.group_by')}
+                            value={groupBy}
+                            disabled={filtered}
+                            onChange={event => {
+                                setGroupBy(event.target.value as GroupBy);
+                                setDevicePage(1);
+                            }}
+                            sx={{ minWidth: 160 }}
+                        >
+                            <MenuItem value="">{t('ui.group_none')}</MenuItem>
+                            <MenuItem value="rooms">{t('ui.group_rooms')}</MenuItem>
+                            <MenuItem value="functions">{t('ui.group_functions')}</MenuItem>
+                        </TextField>
+                        <TextField
+                            size="small"
+                            select
                             label={t('ui.capability')}
                             value={capability}
                             onChange={event => {
@@ -1158,6 +1644,28 @@ export default function AdminPanel({
                                 </MenuItem>
                             ))}
                         </TextField>
+                        <TextField
+                            size="small"
+                            select
+                            label={t('ui.voice_control')}
+                            value={stateFilter}
+                            onChange={event => {
+                                setStateFilter(event.target.value as StateFilter);
+                                setDevicePage(1);
+                            }}
+                            sx={{ minWidth: 190 }}
+                        >
+                            <MenuItem value="">{t('ui.all')}</MenuItem>
+                            {(['ready', 'pending', 'off'] as const).map(item => (
+                                <MenuItem
+                                    key={item}
+                                    value={item}
+                                >
+                                    {t(`ui.state_${item}`)}
+                                    {deviceList.states ? ` (${deviceList.states[item]})` : ''}
+                                </MenuItem>
+                            ))}
+                        </TextField>
                     </Stack>
                     <Stack
                         direction="row"
@@ -1170,11 +1678,25 @@ export default function AdminPanel({
                         <Stack
                             direction="row"
                             spacing={1}
-                            sx={{ flexWrap: 'wrap' }}
+                            sx={{ flexWrap: 'wrap', alignItems: 'center' }}
                         >
+                            <FormControlLabel
+                                label={t('ui.hide_inactive')}
+                                control={
+                                    <Switch
+                                        size="small"
+                                        checked={hiding}
+                                        disabled={stateFilter === 'off'}
+                                        onChange={event => {
+                                            setHideInactive(event.target.checked);
+                                            setDevicePage(1);
+                                        }}
+                                    />
+                                }
+                            />
                             <Button
                                 startIcon={allVisibleExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                                disabled={deviceList.devices.length === 0}
+                                disabled={grouped || deviceList.devices.length === 0}
                                 onClick={() => {
                                     setExpandAllDevices(!allVisibleExpanded);
                                     setExpandedOverrides({});
@@ -1190,24 +1712,55 @@ export default function AdminPanel({
                             </Button>
                         </Stack>
                     </Stack>
-                    {deviceList.devices.map(device => (
-                        <DeviceCard
-                            key={device.id}
-                            device={device}
-                            globalProfiles={relativeSettings.profiles}
-                            language={defaultLanguage}
-                            expanded={expandedOverrides[device.id] ?? expandAllDevices}
-                            onToggle={() =>
-                                setExpandedOverrides(current => ({
-                                    ...current,
-                                    [device.id]: !(current[device.id] ?? expandAllDevices),
-                                }))
-                            }
-                            onError={setError}
-                            update={payload => mutateResult('updateDevice', payload, t('ui.device_saved'))}
-                        />
-                    ))}
-                    {deviceList.total > 50 && (
+                    {grouped && groupBy
+                        ? sortedGroups.map(group => (
+                              <DeviceGroupSection
+                                  key={`${groupBy}:${group.id}`}
+                                  api={api}
+                                  by={groupBy}
+                                  group={group}
+                                  label={groupLabel(group)}
+                                  language={defaultLanguage}
+                                  version={listVersion}
+                                  hideInactive={hiding}
+                                  open={openGroups.includes(`${groupBy}:${group.id}`)}
+                                  onToggle={() =>
+                                      setOpenGroups(current =>
+                                          current.includes(`${groupBy}:${group.id}`)
+                                              ? current.filter(item => item !== `${groupBy}:${group.id}`)
+                                              : [...current, `${groupBy}:${group.id}`],
+                                      )
+                                  }
+                                  onError={setError}
+                                  onEnable={enabled =>
+                                      mutate(
+                                          'setDevicesEnabled',
+                                          { [groupBy === 'rooms' ? 'room' : 'functionId']: group.id, enabled },
+                                          t('ui.group_saved'),
+                                      )
+                                  }
+                                  onApprove={(items, enable) =>
+                                      mutate(
+                                          'approveDeviceGroup',
+                                          {
+                                              [groupBy === 'rooms' ? 'room' : 'functionId']: group.id,
+                                              items: items.map(({ deviceId, stateId, action }) => ({
+                                                  deviceId,
+                                                  stateId,
+                                                  action,
+                                              })),
+                                              enable,
+                                          },
+                                          t('ui.group_approved'),
+                                      )
+                                  }
+                                  renderDevice={renderDevice}
+                              />
+                          ))
+                        : deviceList.devices.length > 0 && (
+                              <Card variant="outlined">{deviceList.devices.map(renderDevice)}</Card>
+                          )}
+                    {!grouped && deviceList.total > 50 && (
                         <Pagination
                             count={Math.ceil(deviceList.total / 50)}
                             page={devicePage}
@@ -1514,6 +2067,50 @@ const emptySendToAction = (): SendToIntentAction => ({
     extractionPatterns: {},
 });
 
+/** A built-in intent, to read only: its examples in every language, the language of the admin first. */
+function SystemIntentView({ intent, language }: { intent: IntentDefinition; language: Language }): React.JSX.Element {
+    const t = labels(language);
+    const languages = [language, ...languageOptions.map(item => item.code).filter(code => code !== language)].filter(
+        code => (intent.utterances[code] ?? []).length > 0,
+    );
+    return (
+        <Card
+            variant="outlined"
+            sx={{ flex: 2 }}
+        >
+            <CardContent>
+                <Stack spacing={2}>
+                    <Typography variant="h6">
+                        {t('ui.system_intent')}: {intent.id}
+                    </Typography>
+                    <Alert severity="info">{t('ui.system_intent_read_only')}</Alert>
+                    {languages.map(code => (
+                        <Box key={code}>
+                            <Typography variant="subtitle1">
+                                {languageName(code)} · {(intent.utterances[code] ?? []).length} {t('ui.examples')}
+                            </Typography>
+                            <Box
+                                component="ul"
+                                sx={{ my: 0.5, pl: 3 }}
+                            >
+                                {(intent.utterances[code] ?? []).map((example, index) => (
+                                    <Typography
+                                        key={index}
+                                        component="li"
+                                        variant="body2"
+                                    >
+                                        {example}
+                                    </Typography>
+                                ))}
+                            </Box>
+                        </Box>
+                    ))}
+                </Stack>
+            </CardContent>
+        </Card>
+    );
+}
+
 function IntentEditor({
     intents,
     language,
@@ -1534,6 +2131,8 @@ function IntentEditor({
     const [editingId, setEditingId] = useState<string>();
     const [error, setError] = useState('');
     const [confirmDelete, setConfirmDelete] = useState(false);
+    // a system intent shown instead of the editor
+    const [viewing, setViewing] = useState<IntentDefinition>();
     const action = draft.action ?? { kind: 'capability' as const, operation: 'turnOn' as const };
     useEffect(() => {
         setExampleRows(
@@ -1547,6 +2146,7 @@ function IntentEditor({
         setResponseRows(rowsFromValues(draft.action?.kind === 'response' ? draft.action.response : {}, language));
     }, [language]);
     const edit = (intent: IntentDefinition, existing = true): void => {
+        setViewing(undefined);
         setDraft(structuredClone(intent));
         setExampleRows(
             rowsFromValues(
@@ -1639,13 +2239,14 @@ function IntentEditor({
                 {intents
                     .filter(item => item.source === 'system')
                     .map(item => (
-                        <Typography
+                        <Button
                             key={item.id}
-                            variant="body2"
-                            sx={{ py: 0.5 }}
+                            color={viewing?.id === item.id ? 'primary' : 'inherit'}
+                            onClick={() => setViewing(item)}
+                            sx={{ display: 'flex', justifyContent: 'flex-start', textTransform: 'none' }}
                         >
                             {item.id} · {(item.utterances[language] ?? []).length} {t('ui.examples')}
-                        </Typography>
+                        </Button>
                     ))}
                 <Divider sx={{ my: 2 }} />
                 <Typography variant="subtitle1">{t('ui.custom_intents')}</Typography>
@@ -1670,315 +2271,336 @@ function IntentEditor({
                         </Stack>
                     ))}
             </Box>
-            <Card
-                variant="outlined"
-                sx={{ flex: 2 }}
-            >
-                <CardContent>
-                    <Stack spacing={2}>
-                        <Typography variant="h6">{t('ui.edit_intent')}</Typography>
-                        <TextField
-                            label="ID"
-                            value={draft.id}
-                            disabled={intents.some(item => item.source === 'user' && item.id === draft.id)}
-                            onChange={event => setDraft({ ...draft, id: event.target.value })}
-                            helperText={t('ui.unique_id_e_g_mylight')}
-                        />
-                        <FormControlLabel
-                            label={t('ui.enabled')}
-                            control={
-                                <Switch
-                                    checked={draft.enabled}
-                                    onChange={event => setDraft({ ...draft, enabled: event.target.checked })}
-                                />
-                            }
-                        />
-                        <LanguageValueTable
-                            rows={exampleRows}
-                            onChange={changeExampleRows}
-                            languageHeader={t('ui.language')}
-                            valueHeader={t('ui.training_examples_one_per_line')}
-                            valueLabel={t('ui.training_examples_one_per_line')}
-                            addLabel={t('ui.add_language')}
-                            removeLabel={t('ui.remove_language')}
-                            multiline
-                            minRows={4}
-                            fullWidth
-                        />
-                        <TextField
-                            select
-                            label={t('ui.action_type')}
-                            value={action.kind}
-                            onChange={event => {
-                                setPayloadError('');
-                                if (event.target.value === 'sendTo') {
-                                    setPayloadText('{}');
+            {viewing ? (
+                <SystemIntentView
+                    intent={viewing}
+                    language={language}
+                />
+            ) : (
+                <Card
+                    variant="outlined"
+                    sx={{ flex: 2 }}
+                >
+                    <CardContent>
+                        <Stack spacing={2}>
+                            <Typography variant="h6">{t('ui.edit_intent')}</Typography>
+                            <ClearableTextField
+                                label="ID"
+                                clearLabel={t('ui.clear_field')}
+                                value={draft.id}
+                                disabled={intents.some(item => item.source === 'user' && item.id === draft.id)}
+                                onChange={event => setDraft({ ...draft, id: event.target.value })}
+                                helperText={t('ui.unique_id_e_g_mylight')}
+                            />
+                            <FormControlLabel
+                                label={t('ui.enabled')}
+                                control={
+                                    <Switch
+                                        checked={draft.enabled}
+                                        onChange={event => setDraft({ ...draft, enabled: event.target.checked })}
+                                    />
                                 }
-                                setDraft({
-                                    ...draft,
-                                    action:
-                                        event.target.value === 'response'
-                                            ? { kind: 'response', response: valuesFromRows(responseRows) }
-                                            : event.target.value === 'sendTo'
-                                              ? emptySendToAction()
-                                              : { kind: 'capability', operation: 'turnOn' },
-                                });
-                            }}
-                        >
-                            <MenuItem value="capability">{t('ui.device_action')}</MenuItem>
-                            <MenuItem value="response">{t('ui.response_template')}</MenuItem>
-                            <MenuItem value="sendTo">{t('ui.sendto_action')}</MenuItem>
-                        </TextField>
-                        {action.kind === 'capability' ? (
-                            <TextField
-                                select
-                                label={t('ui.operation')}
-                                value={action.operation}
-                                onChange={event =>
-                                    setDraft({
-                                        ...draft,
-                                        action: { kind: 'capability', operation: event.target.value as ActionKind },
-                                    })
-                                }
-                            >
-                                {operationOptions.map(item => (
-                                    <MenuItem
-                                        value={item}
-                                        key={item}
-                                    >
-                                        {actionName(item, language)}
-                                    </MenuItem>
-                                ))}
-                            </TextField>
-                        ) : action.kind === 'response' ? (
+                            />
                             <LanguageValueTable
-                                rows={responseRows}
-                                onChange={changeResponseRows}
+                                rows={exampleRows}
+                                onChange={changeExampleRows}
                                 languageHeader={t('ui.language')}
-                                valueHeader={t('ui.response_template')}
-                                valueLabel={t('ui.response_text')}
+                                valueHeader={t('ui.training_examples_one_per_line')}
+                                valueLabel={t('ui.training_examples_one_per_line')}
                                 addLabel={t('ui.add_language')}
                                 removeLabel={t('ui.remove_language')}
+                                clearLabel={t('ui.clear_field')}
+                                multiline
+                                minRows={4}
+                                fullWidth
                             />
-                        ) : (
-                            <Stack spacing={2}>
-                                <TextField
-                                    label={t('ui.sendto_instance')}
-                                    value={action.instance}
-                                    onChange={event =>
-                                        setDraft({ ...draft, action: { ...action, instance: event.target.value } })
+                            <TextField
+                                select
+                                label={t('ui.action_type')}
+                                value={action.kind}
+                                onChange={event => {
+                                    setPayloadError('');
+                                    if (event.target.value === 'sendTo') {
+                                        setPayloadText('{}');
                                     }
-                                />
+                                    setDraft({
+                                        ...draft,
+                                        action:
+                                            event.target.value === 'response'
+                                                ? { kind: 'response', response: valuesFromRows(responseRows) }
+                                                : event.target.value === 'sendTo'
+                                                  ? emptySendToAction()
+                                                  : { kind: 'capability', operation: 'turnOn' },
+                                    });
+                                }}
+                            >
+                                <MenuItem value="capability">{t('ui.device_action')}</MenuItem>
+                                <MenuItem value="response">{t('ui.response_template')}</MenuItem>
+                                <MenuItem value="sendTo">{t('ui.sendto_action')}</MenuItem>
+                            </TextField>
+                            {action.kind === 'capability' ? (
                                 <TextField
-                                    label={t('ui.sendto_command')}
-                                    value={action.command}
-                                    helperText={t('ui.sendto_command_help')}
+                                    select
+                                    label={t('ui.operation')}
+                                    value={action.operation}
                                     onChange={event =>
-                                        setDraft({ ...draft, action: { ...action, command: event.target.value } })
-                                    }
-                                />
-                                {/^javascript\.\d+$/.test(action.instance) &&
-                                    action.command &&
-                                    action.command !== 'toScript' && (
-                                        <Alert severity="warning">{t('ui.sendto_javascript_command_warning')}</Alert>
-                                    )}
-                                <TextField
-                                    label={t('ui.sendto_payload')}
-                                    multiline
-                                    minRows={7}
-                                    value={payloadText}
-                                    error={!!payloadError}
-                                    helperText={payloadError || t('ui.sendto_placeholder_help')}
-                                    onChange={event => {
-                                        const value = event.target.value;
-                                        setPayloadText(value);
-                                        try {
-                                            const parsed: unknown = JSON.parse(value);
-                                            setPayloadError('');
-                                            setDraft(current => ({
-                                                ...current,
-                                                action: { ...action, payloadTemplate: parsed },
-                                            }));
-                                        } catch {
-                                            setPayloadError(t('ui.sendto_invalid_json'));
-                                        }
-                                    }}
-                                />
-                                <Typography variant="subtitle2">{t('ui.sendto_parameters')}</Typography>
-                                {action.parameters.map((parameter, index) => (
-                                    <Card
-                                        key={index}
-                                        variant="outlined"
-                                    >
-                                        <CardContent>
-                                            <Stack spacing={1}>
-                                                <Stack
-                                                    direction={{ xs: 'column', sm: 'row' }}
-                                                    spacing={1}
-                                                >
-                                                    <TextField
-                                                        label={t('ui.sendto_parameter_name')}
-                                                        value={parameter.name}
-                                                        onChange={event =>
-                                                            setDraft({
-                                                                ...draft,
-                                                                action: {
-                                                                    ...action,
-                                                                    parameters: action.parameters.map(
-                                                                        (item, position) =>
-                                                                            position === index
-                                                                                ? { ...item, name: event.target.value }
-                                                                                : item,
-                                                                    ),
-                                                                },
-                                                            })
-                                                        }
-                                                    />
-                                                    <TextField
-                                                        select
-                                                        label={t('ui.sendto_parameter_type')}
-                                                        value={parameter.type}
-                                                        onChange={event =>
-                                                            setDraft({
-                                                                ...draft,
-                                                                action: {
-                                                                    ...action,
-                                                                    parameters: action.parameters.map(
-                                                                        (item, position) =>
-                                                                            position === index
-                                                                                ? {
-                                                                                      ...item,
-                                                                                      type: event.target.value as
-                                                                                          'string' | 'number',
-                                                                                  }
-                                                                                : item,
-                                                                    ),
-                                                                },
-                                                            })
-                                                        }
-                                                    >
-                                                        <MenuItem value="string">String</MenuItem>
-                                                        <MenuItem value="number">Number</MenuItem>
-                                                    </TextField>
-                                                    <Button
-                                                        onClick={() =>
-                                                            setDraft({
-                                                                ...draft,
-                                                                action: {
-                                                                    ...action,
-                                                                    parameters: action.parameters.filter(
-                                                                        (_, position) => position !== index,
-                                                                    ),
-                                                                },
-                                                            })
-                                                        }
-                                                    >
-                                                        {t('ui.sendto_remove_parameter')}
-                                                    </Button>
-                                                </Stack>
-                                                {exampleRows.map(row => (
-                                                    <TextField
-                                                        key={row.language}
-                                                        label={`${t('ui.sendto_prompt')} (${languageName(row.language)})`}
-                                                        value={parameter.prompt[row.language] ?? ''}
-                                                        onChange={event =>
-                                                            setDraft({
-                                                                ...draft,
-                                                                action: {
-                                                                    ...action,
-                                                                    parameters: action.parameters.map(
-                                                                        (entry, position) =>
-                                                                            position === index
-                                                                                ? {
-                                                                                      ...entry,
-                                                                                      prompt: {
-                                                                                          ...entry.prompt,
-                                                                                          [row.language]:
-                                                                                              event.target.value,
-                                                                                      },
-                                                                                  }
-                                                                                : entry,
-                                                                    ),
-                                                                },
-                                                            })
-                                                        }
-                                                    />
-                                                ))}
-                                            </Stack>
-                                        </CardContent>
-                                    </Card>
-                                ))}
-                                <Button
-                                    startIcon={<AddCircleOutlinedIcon />}
-                                    onClick={() =>
                                         setDraft({
                                             ...draft,
-                                            action: {
-                                                ...action,
-                                                parameters: [
-                                                    ...action.parameters,
-                                                    { name: '', type: 'string', prompt: {} },
-                                                ],
-                                            },
+                                            action: { kind: 'capability', operation: event.target.value as ActionKind },
                                         })
                                     }
                                 >
-                                    {t('ui.sendto_add_parameter')}
-                                </Button>
-                                {action.parameters.length > 0 &&
-                                    exampleRows.map(row => (
-                                        <TextField
-                                            key={row.language}
-                                            multiline
-                                            minRows={3}
-                                            label={`${t('ui.sendto_patterns')} (${languageName(row.language)})`}
-                                            helperText={t('ui.sendto_patterns_help')}
-                                            value={(action.extractionPatterns?.[row.language] ?? []).join('\n')}
-                                            onChange={event =>
-                                                setDraft({
-                                                    ...draft,
-                                                    action: {
-                                                        ...action,
-                                                        extractionPatterns: {
-                                                            ...action.extractionPatterns,
-                                                            [row.language]: event.target.value
-                                                                .split('\n')
-                                                                .map(line => line.trim())
-                                                                .filter(Boolean),
-                                                        },
-                                                    },
-                                                })
-                                            }
-                                        />
+                                    {operationOptions.map(item => (
+                                        <MenuItem
+                                            value={item}
+                                            key={item}
+                                        >
+                                            {actionName(item, language)}
+                                        </MenuItem>
                                     ))}
-                            </Stack>
-                        )}
-                        {error && <Alert severity="error">{error}</Alert>}
-                        <Alert severity="info">
-                            {t('ui.saving_changes_training_data_the_active_model_stays_in_place_unt')}
-                        </Alert>
-                        <Stack
-                            direction="row"
-                            spacing={1}
-                        >
-                            <Button
-                                variant="contained"
-                                onClick={() => void save()}
-                            >
-                                {t('ui.save')}
-                            </Button>
-                            {intents.some(item => item.source === 'user' && item.id === draft.id) && (
-                                <Button
-                                    color="error"
-                                    onClick={() => setConfirmDelete(true)}
-                                >
-                                    {t('ui.delete')}
-                                </Button>
+                                </TextField>
+                            ) : action.kind === 'response' ? (
+                                <LanguageValueTable
+                                    rows={responseRows}
+                                    onChange={changeResponseRows}
+                                    languageHeader={t('ui.language')}
+                                    valueHeader={t('ui.response_template')}
+                                    valueLabel={t('ui.response_text')}
+                                    addLabel={t('ui.add_language')}
+                                    removeLabel={t('ui.remove_language')}
+                                    clearLabel={t('ui.clear_field')}
+                                />
+                            ) : (
+                                <Stack spacing={2}>
+                                    <ClearableTextField
+                                        label={t('ui.sendto_instance')}
+                                        clearLabel={t('ui.clear_field')}
+                                        value={action.instance}
+                                        onChange={event =>
+                                            setDraft({ ...draft, action: { ...action, instance: event.target.value } })
+                                        }
+                                    />
+                                    <ClearableTextField
+                                        label={t('ui.sendto_command')}
+                                        clearLabel={t('ui.clear_field')}
+                                        value={action.command}
+                                        helperText={t('ui.sendto_command_help')}
+                                        onChange={event =>
+                                            setDraft({ ...draft, action: { ...action, command: event.target.value } })
+                                        }
+                                    />
+                                    {/^javascript\.\d+$/.test(action.instance) &&
+                                        action.command &&
+                                        action.command !== 'toScript' && (
+                                            <Alert severity="warning">
+                                                {t('ui.sendto_javascript_command_warning')}
+                                            </Alert>
+                                        )}
+                                    <ClearableTextField
+                                        label={t('ui.sendto_payload')}
+                                        clearLabel={t('ui.clear_field')}
+                                        multiline
+                                        minRows={7}
+                                        value={payloadText}
+                                        error={!!payloadError}
+                                        helperText={payloadError || t('ui.sendto_placeholder_help')}
+                                        onChange={event => {
+                                            const value = event.target.value;
+                                            setPayloadText(value);
+                                            try {
+                                                const parsed: unknown = JSON.parse(value);
+                                                setPayloadError('');
+                                                setDraft(current => ({
+                                                    ...current,
+                                                    action: { ...action, payloadTemplate: parsed },
+                                                }));
+                                            } catch {
+                                                setPayloadError(t('ui.sendto_invalid_json'));
+                                            }
+                                        }}
+                                    />
+                                    <Typography variant="subtitle2">{t('ui.sendto_parameters')}</Typography>
+                                    {action.parameters.map((parameter, index) => (
+                                        <Card
+                                            key={index}
+                                            variant="outlined"
+                                        >
+                                            <CardContent>
+                                                <Stack spacing={1}>
+                                                    <Stack
+                                                        direction={{ xs: 'column', sm: 'row' }}
+                                                        spacing={1}
+                                                    >
+                                                        <ClearableTextField
+                                                            label={t('ui.sendto_parameter_name')}
+                                                            clearLabel={t('ui.clear_field')}
+                                                            value={parameter.name}
+                                                            onChange={event =>
+                                                                setDraft({
+                                                                    ...draft,
+                                                                    action: {
+                                                                        ...action,
+                                                                        parameters: action.parameters.map(
+                                                                            (item, position) =>
+                                                                                position === index
+                                                                                    ? {
+                                                                                          ...item,
+                                                                                          name: event.target.value,
+                                                                                      }
+                                                                                    : item,
+                                                                        ),
+                                                                    },
+                                                                })
+                                                            }
+                                                        />
+                                                        <TextField
+                                                            select
+                                                            label={t('ui.sendto_parameter_type')}
+                                                            value={parameter.type}
+                                                            onChange={event =>
+                                                                setDraft({
+                                                                    ...draft,
+                                                                    action: {
+                                                                        ...action,
+                                                                        parameters: action.parameters.map(
+                                                                            (item, position) =>
+                                                                                position === index
+                                                                                    ? {
+                                                                                          ...item,
+                                                                                          type: event.target.value as
+                                                                                              'string' | 'number',
+                                                                                      }
+                                                                                    : item,
+                                                                        ),
+                                                                    },
+                                                                })
+                                                            }
+                                                        >
+                                                            <MenuItem value="string">String</MenuItem>
+                                                            <MenuItem value="number">Number</MenuItem>
+                                                        </TextField>
+                                                        <Button
+                                                            onClick={() =>
+                                                                setDraft({
+                                                                    ...draft,
+                                                                    action: {
+                                                                        ...action,
+                                                                        parameters: action.parameters.filter(
+                                                                            (_, position) => position !== index,
+                                                                        ),
+                                                                    },
+                                                                })
+                                                            }
+                                                        >
+                                                            {t('ui.sendto_remove_parameter')}
+                                                        </Button>
+                                                    </Stack>
+                                                    {exampleRows.map(row => (
+                                                        <ClearableTextField
+                                                            key={row.language}
+                                                            label={`${t('ui.sendto_prompt')} (${languageName(row.language)})`}
+                                                            clearLabel={t('ui.clear_field')}
+                                                            value={parameter.prompt[row.language] ?? ''}
+                                                            onChange={event =>
+                                                                setDraft({
+                                                                    ...draft,
+                                                                    action: {
+                                                                        ...action,
+                                                                        parameters: action.parameters.map(
+                                                                            (entry, position) =>
+                                                                                position === index
+                                                                                    ? {
+                                                                                          ...entry,
+                                                                                          prompt: {
+                                                                                              ...entry.prompt,
+                                                                                              [row.language]:
+                                                                                                  event.target.value,
+                                                                                          },
+                                                                                      }
+                                                                                    : entry,
+                                                                        ),
+                                                                    },
+                                                                })
+                                                            }
+                                                        />
+                                                    ))}
+                                                </Stack>
+                                            </CardContent>
+                                        </Card>
+                                    ))}
+                                    <Button
+                                        startIcon={<AddCircleOutlinedIcon />}
+                                        onClick={() =>
+                                            setDraft({
+                                                ...draft,
+                                                action: {
+                                                    ...action,
+                                                    parameters: [
+                                                        ...action.parameters,
+                                                        { name: '', type: 'string', prompt: {} },
+                                                    ],
+                                                },
+                                            })
+                                        }
+                                    >
+                                        {t('ui.sendto_add_parameter')}
+                                    </Button>
+                                    {action.parameters.length > 0 &&
+                                        exampleRows.map(row => (
+                                            <ClearableTextField
+                                                key={row.language}
+                                                multiline
+                                                minRows={3}
+                                                label={`${t('ui.sendto_patterns')} (${languageName(row.language)})`}
+                                                clearLabel={t('ui.clear_field')}
+                                                helperText={t('ui.sendto_patterns_help')}
+                                                value={(action.extractionPatterns?.[row.language] ?? []).join('\n')}
+                                                onChange={event =>
+                                                    setDraft({
+                                                        ...draft,
+                                                        action: {
+                                                            ...action,
+                                                            extractionPatterns: {
+                                                                ...action.extractionPatterns,
+                                                                [row.language]: event.target.value
+                                                                    .split('\n')
+                                                                    .map(line => line.trim())
+                                                                    .filter(Boolean),
+                                                            },
+                                                        },
+                                                    })
+                                                }
+                                            />
+                                        ))}
+                                </Stack>
                             )}
+                            {error && <Alert severity="error">{error}</Alert>}
+                            <Alert severity="info">
+                                {t('ui.saving_changes_training_data_the_active_model_stays_in_place_unt')}
+                            </Alert>
+                            <Stack
+                                direction="row"
+                                spacing={1}
+                            >
+                                <Button
+                                    variant="contained"
+                                    onClick={() => void save()}
+                                >
+                                    {t('ui.save')}
+                                </Button>
+                                {intents.some(item => item.source === 'user' && item.id === draft.id) && (
+                                    <Button
+                                        color="error"
+                                        onClick={() => setConfirmDelete(true)}
+                                    >
+                                        {t('ui.delete')}
+                                    </Button>
+                                )}
+                            </Stack>
                         </Stack>
-                    </Stack>
-                </CardContent>
-            </Card>
+                    </CardContent>
+                </Card>
+            )}
             <Dialog
                 open={confirmDelete}
                 onClose={() => setConfirmDelete(false)}
@@ -2095,7 +2717,11 @@ function LinearProgressFallback({ language }: { language: Language }): React.JSX
 function TestLab({ api, language }: { api: AdminApi; language: Language }): React.JSX.Element {
     const t = labels(language);
     const [text, setText] = useState('');
-    const [selectedLanguage, setSelectedLanguage] = useState<Language>(language);
+    const [selectedLanguage, setSelectedLanguage] = useStoredState<Language>(
+        'testLabLanguage',
+        language,
+        (value): value is Language => languageOptions.some(item => item.code === value),
+    );
     const [mode, setMode] = useState<'analyze' | 'execute'>('analyze');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -2316,8 +2942,9 @@ function TestLab({ api, language }: { api: AdminApi; language: Language }): Reac
                         </Stack>
                     )}
                     {!historySession && (
-                        <TextField
+                        <ClearableTextField
                             label={result?.clarification ? t('ui.answer') : t('ui.command')}
+                            clearLabel={t('ui.clear_field')}
                             multiline
                             minRows={2}
                             disabled={busy}
@@ -2644,6 +3271,7 @@ function TestLab({ api, language }: { api: AdminApi; language: Language }): Reac
                                         <ValueAnswer
                                             disabled={busy}
                                             label={t('ui.value')}
+                                            clearLabel={t('ui.clear_field')}
                                             onSubmit={value => void submit(value)}
                                         />
                                     )}
@@ -2667,10 +3295,12 @@ function ValueAnswer({
     onSubmit,
     disabled,
     label,
+    clearLabel,
 }: {
     onSubmit: (value: string) => void;
     disabled: boolean;
     label: string;
+    clearLabel: string;
 }): React.JSX.Element {
     const [value, setValue] = useState('');
     return (
@@ -2678,9 +3308,10 @@ function ValueAnswer({
             direction="row"
             spacing={1}
         >
-            <TextField
+            <ClearableTextField
                 size="small"
                 label={label}
+                clearLabel={clearLabel}
                 disabled={disabled}
                 value={value}
                 onChange={event => setValue(event.target.value)}
