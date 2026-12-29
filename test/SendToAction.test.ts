@@ -9,7 +9,12 @@ import type { NlpEngine } from '../src/nlp/NlpEngine';
 import { NlpJsProvider } from '../src/nlp/NlpJsProvider';
 import { systemIntents } from '../src/nlp/TrainingData';
 import type { IntentDefinition, SendToIntentAction } from '../src/nlp/types';
-import { extractParameters, fillPayload, validateSendToAction } from '../src/nlp/SendToAction';
+import {
+    extractParameters,
+    fillPayload,
+    matchingSendToPatternSpecificity,
+    validateSendToAction,
+} from '../src/nlp/SendToAction';
 import { IntentRepository } from '../src/nlp/IntentRepository';
 import { languageRules } from '../src/i18n/LanguageConfig';
 import { AuditRepository } from '../src/storage/AuditRepository';
@@ -102,6 +107,30 @@ describe('configured sendTo intent', () => {
         expect(() =>
             validateSendToAction({ ...action, parameters: [...action.parameters, action.parameters[0]] }),
         ).to.throw();
+    });
+
+    it('prefers a more specific extraction pattern when a general pattern also matches', () => {
+        const genreAction: SendToIntentAction = {
+            ...action,
+            parameters: [{ name: 'genre', type: 'string', prompt: { de: 'Welches Genre?' } }],
+            extractionPatterns: { de: ['Spiele {genre}', 'Spiele etwas aus dem Genre {genre}'] },
+        };
+        expect(extractParameters(genreAction, 'Spiele Jazz', 'de')).to.deep.equal({ genre: 'Jazz' });
+        expect(extractParameters(genreAction, 'Spiele etwas aus dem Genre Rock', 'de')).to.deep.equal({
+            genre: 'Rock',
+        });
+        const trackAction: SendToIntentAction = {
+            ...action,
+            extractionPatterns: { de: ['Spiele den Song {track}'] },
+        };
+        const trackAlbumAction: SendToIntentAction = {
+            ...action,
+            extractionPatterns: { de: ['Spiele den Song {track} vom Album {album}'] },
+        };
+        const text = 'Spiele den Song Imagine vom Album Abbey Road';
+        expect(matchingSendToPatternSpecificity(trackAlbumAction, text, 'de')).to.be.greaterThan(
+            matchingSendToPatternSpecificity(trackAction, text, 'de'),
+        );
     });
 
     it('rejects invalid actions before persistence', async () => {

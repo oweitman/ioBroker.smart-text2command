@@ -13,7 +13,7 @@ import {
     extractParameters,
     fillPayload,
     hasClarificationPlaceholder,
-    matchesSendToPattern,
+    matchingSendToPatternSpecificity,
     parseParameter,
 } from '../nlp/SendToAction';
 import type { SendToSelection } from '../nlp/SendToAction';
@@ -1002,18 +1002,25 @@ export class CommandController {
             const uncertainIntent =
                 !analysis.intent || analysis.confidence < 0.65 || analysis.confidence - secondBest < 0.12;
             const stringIntentMatch = matchingStringIntent(text, language, userIntents);
-            const sendToMatches = userIntents.filter(
-                item =>
-                    item.enabled &&
-                    item.action?.kind === 'sendTo' &&
-                    (matchesSendToPattern(item.action, text, language) ||
-                        (item.utterances[language] ?? []).some(example => {
-                            const phrase = example.trim().toLocaleLowerCase(language);
-                            const requestText = text.trim().toLocaleLowerCase(language);
-                            return requestText === phrase || requestText.startsWith(`${phrase} `);
-                        })),
-            );
-            const explicitSendToIntent = sendToMatches.length === 1 ? sendToMatches[0].id : undefined;
+            const sendToMatches = userIntents
+                .filter(item => item.enabled && item.action?.kind === 'sendTo')
+                .map(item => {
+                    const specificity = matchingSendToPatternSpecificity(
+                        item.action as SendToIntentAction,
+                        text,
+                        language,
+                    );
+                    const exampleMatch = (item.utterances[language] ?? []).some(example => {
+                        const phrase = example.trim().toLocaleLowerCase(language);
+                        const requestText = text.trim().toLocaleLowerCase(language);
+                        return requestText === phrase || requestText.startsWith(`${phrase} `);
+                    });
+                    return { id: item.id, specificity, exampleMatch };
+                })
+                .filter(item => item.specificity > 0 || item.exampleMatch);
+            const bestSpecificity = Math.max(0, ...sendToMatches.map(item => item.specificity));
+            const bestSendToMatches = sendToMatches.filter(item => item.specificity === bestSpecificity);
+            const explicitSendToIntent = bestSendToMatches.length === 1 ? bestSendToMatches[0].id : undefined;
             const explicitStringIntent =
                 stringIntentMatch !== undefined && analysis.intent === stringIntentMatch.intent;
             const explicitNamedValueWrite =

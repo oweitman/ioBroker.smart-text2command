@@ -153,7 +153,7 @@ export function extractParameters(
     language: Language,
     spokenRules?: SpokenNumberRules,
 ): Record<string, string | number> {
-    const results: Array<Record<string, string | number>> = [];
+    const results: Array<{ values: Record<string, string | number>; specificity: number }> = [];
     for (const pattern of action.extractionPatterns?.[language] ?? []) {
         const { slots, regex } = compilePattern(pattern);
         const matched = regex.exec(text);
@@ -168,27 +168,26 @@ export function extractParameters(
                 values[parameter.name] = value;
             }
         }
-        results.push(values);
+        results.push({
+            values,
+            specificity: patternSpecificity(pattern),
+        });
     }
     if (!results.length) {
         return {};
     }
-    const first = results[0];
-    const conflicted = new Set<string>();
-    for (const result of results.slice(1)) {
-        for (const [key, value] of Object.entries(result)) {
-            if (conflicted.has(key)) {
-                continue;
-            }
-            if (first[key] !== undefined && first[key] !== value) {
-                delete first[key];
-                conflicted.add(key);
-            } else if (first[key] === undefined) {
-                first[key] = value;
+    const best = new Map<string, { value: string | number; specificity: number; conflict: boolean }>();
+    for (const result of results) {
+        for (const [key, value] of Object.entries(result.values)) {
+            const current = best.get(key);
+            if (!current || result.specificity > current.specificity) {
+                best.set(key, { value, specificity: result.specificity, conflict: false });
+            } else if (result.specificity === current.specificity && current.value !== value) {
+                current.conflict = true;
             }
         }
     }
-    return first;
+    return Object.fromEntries([...best].filter(([, item]) => !item.conflict).map(([key, item]) => [key, item.value]));
 }
 
 function compilePattern(pattern: string): { slots: string[]; regex: RegExp } {
@@ -206,8 +205,17 @@ function compilePattern(pattern: string): { slots: string[]; regex: RegExp } {
     return { slots, regex: new RegExp(`^\\s*${expression}\\s*$`, 'iu') };
 }
 
-export function matchesSendToPattern(action: SendToIntentAction, text: string, language: Language): boolean {
-    return (action.extractionPatterns?.[language] ?? []).some(pattern => compilePattern(pattern).regex.test(text));
+function patternSpecificity(pattern: string): number {
+    return 1 + pattern.replace(/\{[^{}]+\}/g, '').replace(/\s/g, '').length;
+}
+
+export function matchingSendToPatternSpecificity(action: SendToIntentAction, text: string, language: Language): number {
+    return Math.max(
+        0,
+        ...(action.extractionPatterns?.[language] ?? [])
+            .filter(pattern => compilePattern(pattern).regex.test(text))
+            .map(patternSpecificity),
+    );
 }
 
 export function fillPayload(

@@ -1,0 +1,369 @@
+{
+  "schemaVersion": 1,
+  "intents": [
+    {
+      "id": "music.artist",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele Musik von Künstler ABBA",
+          "Ich möchte Künstler Adele hören",
+          "Spiele Musik von Künstler Queen"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "artist": {
+              "$param": "artist"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "artist",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Künstler möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele Musik von Künstler {artist}",
+            "Ich möchte Künstler {artist} hören"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.track",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele den Song Imagine",
+          "Spiele das Lied Hallelujah",
+          "Spiele Titel Bohemian Rhapsody",
+          "Starte den Titel Yesterday",
+          "Starte Song Africa"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "track": {
+              "$param": "track"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "track",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Titel möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele den Song {track}",
+            "Spiele das Lied {track}",
+            "Spiele den Titel {track}",
+            "Spiele Song {track}",
+            "Spiele Lied {track}",
+            "Spiele Titel {track}",
+            "Starte Titel {track}",
+            "Starte Song {track}",
+            "Starte Lied {track}",
+            "Starte den Titel {track}",
+            "Starte den Song {track}",
+            "Starte das Lied {track}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.album",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele das Album Thriller",
+          "Suche nach dem Album Abbey Road",
+          "Starte die Platte Rumours"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "album": {
+              "$param": "album"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "album",
+            "type": "string",
+            "prompt": {
+              "de": "Welches Album möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele das Album {album}",
+            "Suche nach dem Album {album}",
+            "Starte die Platte {album}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.genre",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele Jazz",
+          "Spiele etwas aus dem Genre Rock",
+          "Ich habe Lust auf Blues",
+          "Spiele Klassik"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "genre": {
+              "$param": "genre"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "genre",
+            "type": "string",
+            "prompt": {
+              "de": "Welches Genre möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele {genre}",
+            "Spiele etwas aus dem Genre {genre}",
+            "Ich habe Lust auf {genre}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.trackArtist",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele Lied Imagine von Künstler John Lennon",
+          "Spiele Titel Africa von Künstler Toto",
+          "Spiele Song Imagine von Künstler Queen",
+          "Kannst du den Song Halo von Künstler Beyoncé abspielen?",
+          "Kannst du den Song Halo von Künstler Beyoncé abspielen",
+          "Künstler Queen mit Bohemian Rhapsody"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "track": {
+              "$param": "track"
+            },
+            "artist": {
+              "$param": "artist"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "track",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Titel möchtest du hören?"
+            }
+          },
+          {
+            "name": "artist",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Künstler möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele Lied {track} von Künstler {artist}",
+            "Spiele Titel {track} von Künstler {artist}",
+            "Spiele Song {track} von Künstler {artist}",
+            "Kannst du den Song {track} von Künstler {artist} abspielen?",
+            "Kannst du den Song {track} von Künstler {artist} abspielen",
+            "Kannst du das Lied {track} von Künstler {artist} abspielen?",
+            "Kannst du das Lied {track} von Künstler {artist} abspielen",
+            "Kannst du den Titel {track} von Künstler {artist} abspielen?",
+            "Kannst du den Titel {track} von Künstler {artist} abspielen",
+            "Künstler {artist} mit {track}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.albumArtist",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele das Album Thriller von Künstler Michael Jackson",
+          "Spiele das Album 25 von Künstler Adele",
+          "Spiele das Album Abbey Road von Künstler The Beatles"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "album": {
+              "$param": "album"
+            },
+            "artist": {
+              "$param": "artist"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "album",
+            "type": "string",
+            "prompt": {
+              "de": "Welches Album möchtest du hören?"
+            }
+          },
+          {
+            "name": "artist",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Künstler möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele das Album {album} von Künstler {artist}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "music.trackAlbum",
+      "source": "user",
+      "enabled": true,
+      "utterances": {
+        "de": [
+          "Spiele das Lied Come Together vom Album Abbey Road",
+          "Spiele den Song Billie Jean vom Album Thriller",
+          "Spiele den Titel Dreams vom Album Rumours"
+        ]
+      },
+      "action": {
+        "kind": "sendTo",
+        "instance": "javascript.0",
+        "command": "toScript",
+        "payloadTemplate": {
+          "script": "script.js.text2command.sbmusic",
+          "message": "playMusic",
+          "data": {
+            "track": {
+              "$param": "track"
+            },
+            "album": {
+              "$param": "album"
+            },
+            "clarification": {
+              "$clarification": "selection"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "track",
+            "type": "string",
+            "prompt": {
+              "de": "Welchen Titel möchtest du hören?"
+            }
+          },
+          {
+            "name": "album",
+            "type": "string",
+            "prompt": {
+              "de": "Welches Album möchtest du hören?"
+            }
+          }
+        ],
+        "extractionPatterns": {
+          "de": [
+            "Spiele das Lied {track} vom Album {album}",
+            "Spiele den Song {track} vom Album {album}",
+            "Spiele den Titel {track} vom Album {album}"
+          ]
+        }
+      }
+    }
+  ]
+}
