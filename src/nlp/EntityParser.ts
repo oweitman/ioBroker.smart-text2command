@@ -1,6 +1,8 @@
 import type { Language } from '../types/api';
 import { languageRules } from '../i18n/LanguageConfig';
 import { findSpokenNumbers } from './SpokenNumbers';
+import type { SpokenNumberRules } from './SpokenNumbers';
+import { findInflectedName } from '../i18n/Inflection';
 
 export interface ParsedEntity {
     type: 'number' | 'percent' | 'temperature' | 'room' | 'devicePhrase' | 'negation';
@@ -34,6 +36,18 @@ export function withoutDeviceNameNumbers(parsed: ParsedText, text: string, names
     };
 }
 
+/** A fraction written after digits, e.g. ru «22 с половиной» = 22.5. */
+function fractionAfter(text: string, rules: SpokenNumberRules): { value: number; length: number } | undefined {
+    for (const suffix of rules.fractionSuffixes ?? []) {
+        const words = suffix.words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+        const match = new RegExp(`^\\s+${words}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
+        if (match) {
+            return { value: suffix.value, length: match[0].length };
+        }
+    }
+    return undefined;
+}
+
 export function parseEntities(text: string, language: Language, rooms: string[] = []): ParsedText {
     const rules = languageRules(language);
     const entities: ParsedEntity[] = [];
@@ -56,10 +70,22 @@ export function parseEntities(text: string, language: Language, rooms: string[] 
     }
     const numeric = new RegExp(rules.numeric, 'giu');
     for (const match of text.matchAll(numeric)) {
-        const raw = match[0];
-        const number = Number(raw.match(/[-+]?\d+(?:[.,]\d+)?/)![0].replace(',', '.'));
+        let raw = match[0];
+        const digits = /[-+]?\d+(?:[.,]\d+)?/.exec(raw)!;
+        let number = Number(digits[0].replace(',', '.'));
         if (!Number.isFinite(number)) {
             continue;
+        }
+        const afterDigits = match.index + digits.index + digits[0].length;
+        const fraction = Number.isInteger(number)
+            ? fractionAfter(text.slice(afterDigits), rules.spokenNumbers)
+            : undefined;
+        if (fraction) {
+            number += fraction.value;
+            const unit = new RegExp(`^\\s*(?:${rules.numericPercent}|${rules.numericTemperature})`, 'iu').exec(
+                text.slice(afterDigits + fraction.length),
+            );
+            raw = text.slice(match.index, afterDigits + fraction.length + (unit?.[0].length ?? 0));
         }
         const type = new RegExp(rules.numericPercent, 'iu').test(raw)
             ? 'percent'
@@ -102,17 +128,17 @@ export function parseEntities(text: string, language: Language, rooms: string[] 
             continue;
         }
         const pattern = words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s_-]+');
-        const match = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
+        const exact = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
+        const match = exact
+            ? { start: exact.index, end: exact.index + exact[0].length }
+            : rules.nameStemming
+              ? findInflectedName(text, room, language)
+              : undefined;
         if (
             match &&
-            !entities.some(
-                entity =>
-                    entity.type === 'room' &&
-                    entity.start === match.index &&
-                    entity.end === match.index + match[0].length,
-            )
+            !entities.some(entity => entity.type === 'room' && entity.start === match.start && entity.end === match.end)
         ) {
-            entities.push({ type: 'room', value: room, start: match.index, end: match.index + match[0].length });
+            entities.push({ type: 'room', value: room, start: match.start, end: match.end });
         }
     }
     const quoted = new RegExp(rules.quoted, 'gu');

@@ -34,6 +34,10 @@ export interface DeviceRecord {
     id: string;
     sourceObjectId: string;
     displayName: string;
+    /** The translations of the device's `common.name` into the supported languages, when it has any. */
+    names?: Partial<Record<Language, string>>;
+    /** the names for voice assistants per language (`common.smartName` of the device or one of its states) */
+    smartNames?: Partial<Record<Language, string>>;
     roomIds: string[];
     functionIds: string[];
     enumNames?: Record<string, string | Record<string, string>>;
@@ -52,6 +56,8 @@ export interface ObjectSnapshot {
     type: 'device' | 'channel' | 'state' | 'enum';
     common: {
         name?: string | Record<string, string>;
+        /** the name for voice assistants (iot, Alexa, Google): plain, per language, or false/'ignore' = left out */
+        smartName?: string | false | Record<string, unknown>;
         role?: string;
         type?: string;
         read?: boolean;

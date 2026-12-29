@@ -36,7 +36,7 @@ real device adapter remain open.
 ## Phase 2
 
 The NLP.js provider uses the stable modular `@nlpjs/nlp` 4.27.0 API with the
-German and English language packages. German and English baseline corpora are
+German, English and Russian language packages. German, English and Russian baseline corpora are
 versioned in `resources/training/`; custom intents are stored separately.
 Training and regression run in `src/nlp/training-worker.js`, outside the adapter
 event loop. `ModelRepository` writes checksummed model versions and an active

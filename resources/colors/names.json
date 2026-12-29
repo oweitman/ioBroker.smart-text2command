@@ -53,7 +53,8 @@
   },
   "#c2b078": {
     "de": "Beige",
-    "en": "Beige"
+    "en": "Beige",
+    "ru": "Бежевый"
   },
   "#79553d": {
     "de": "Beigebraun",
@@ -105,7 +106,8 @@
   },
   "#0000ff": {
     "de": "Blau",
-    "en": "Blue"
+    "en": "Blue",
+    "ru": "Синий"
   },
   "#2f3b5d": {
     "de": "Blaue Stunde",
@@ -141,7 +143,8 @@
   },
   "#a52a2a": {
     "de": "Braun",
-    "en": "Brown"
+    "en": "Brown",
+    "ru": "Коричневый"
   },
   "#8a6642": {
     "de": "Braunbeige",
@@ -249,7 +252,8 @@
   },
   "#00008b": {
     "de": "Dunkelblau",
-    "en": "Dark Blue"
+    "en": "Dark Blue",
+    "ru": "Тёмно-синий"
   },
   "#a9a9a9": {
     "de": "Dunkelgrau",
@@ -257,7 +261,8 @@
   },
   "#006400": {
     "de": "Dunkelgrün",
-    "en": "Dark Green"
+    "en": "Dark Green",
+    "ru": "Тёмно-зелёный"
   },
   "#8b0000": {
     "de": "Dunkelrot",
@@ -461,7 +466,8 @@
   },
   "#ffff00": {
     "de": "Gelb",
-    "en": "Yellow"
+    "en": "Yellow",
+    "ru": "Жёлтый"
   },
   "#d2b48c": {
     "de": "Gelbbraun",
@@ -501,7 +507,8 @@
   },
   "#ffd700": {
     "de": "Gold",
-    "en": "Gold"
+    "en": "Gold",
+    "ru": "Золотой"
   },
   "#cda434": {
     "de": "Goldgelb",
@@ -529,7 +536,8 @@
   },
   "#808080": {
     "de": "Grau",
-    "en": "Gray"
+    "en": "Gray",
+    "ru": "Серый"
   },
   "#8f8f8f": {
     "de": "Graualuminium",
@@ -565,7 +573,8 @@
   },
   "#008000": {
     "de": "Grün",
-    "en": "Green"
+    "en": "Green",
+    "ru": "Зелёный"
   },
   "#bebd7f": {
     "de": "Grünbeige",
@@ -613,7 +622,8 @@
   },
   "#add8e6": {
     "de": "Hellblau",
-    "en": "Light Blue"
+    "en": "Light Blue",
+    "ru": "Голубой"
   },
   "#ffa07a": {
     "de": "Helle Lachsfarbe",
@@ -661,7 +671,8 @@
   },
   "#90ee90": {
     "de": "Hellgrün",
-    "en": "Light Green"
+    "en": "Light Green",
+    "ru": "Светло-зелёный"
   },
   "#ea899a": {
     "de": "Hellrosa",
@@ -677,7 +688,8 @@
   },
   "#bae2eb": {
     "de": "Himmelblau",
-    "en": "Sky Blue"
+    "en": "Sky Blue",
+    "ru": "Небесно-голубой"
   },
   "#a98307": {
     "de": "Honiggelb",
@@ -721,7 +733,8 @@
   },
   "#dc143c": {
     "de": "Karmesinrot",
-    "en": "Crimson"
+    "en": "Crimson",
+    "ru": "Малиновый"
   },
   "#a2231d": {
     "de": "Karminrot",
@@ -777,7 +790,8 @@
   },
   "#ff7f50": {
     "de": "Koralle",
-    "en": "Coral"
+    "en": "Coral",
+    "ru": "Коралловый"
   },
   "#e87c8d": {
     "de": "Korallenpink",
@@ -817,7 +831,8 @@
   },
   "#fa8072": {
     "de": "Lachs",
-    "en": "Salmon"
+    "en": "Salmon",
+    "ru": "Лососевый"
   },
   "#e55137": {
     "de": "Lachsorange",
@@ -833,7 +848,8 @@
   },
   "#e6e6fa": {
     "de": "Lavendelfarbe",
-    "en": "Lavender"
+    "en": "Lavender",
+    "ru": "Лавандовый"
   },
   "#b9b3bd": {
     "de": "Lavendelviolett",
@@ -897,7 +913,8 @@
   },
   "#fe01fe": {
     "de": "Magentarot",
-    "en": "Magenta"
+    "en": "Magenta",
+    "ru": ["Пурпурный", "Фуксия"]
   },
   "#4c2f27": {
     "de": "Mahagonibraun",
@@ -1113,7 +1130,8 @@
   },
   "#ffa500": {
     "de": "Orange",
-    "en": "Orange"
+    "en": "Orange",
+    "ru": "Оранжевый"
   },
   "#a65e2e": {
     "de": "Orangebraun",
@@ -1297,7 +1315,8 @@
   },
   "#75151e": {
     "de": "Purpurrot",
-    "en": "Purple"
+    "en": "Purple",
+    "ru": "Бордовый"
   },
   "#4a192c": {
     "de": "Purpurviolett",
@@ -1361,7 +1380,8 @@
   },
   "#ffc0cb": {
     "de": "Rosa",
-    "en": "Pink"
+    "en": "Pink",
+    "ru": "Розовый"
   },
   "#e63244": {
     "de": "Rosé",
@@ -1389,7 +1409,8 @@
   },
   "#ff0000": {
     "de": "Rot",
-    "en": "Red"
+    "en": "Red",
+    "ru": "Красный"
   },
   "#592321": {
     "de": "Rotbraun",
@@ -1477,7 +1498,8 @@
   },
   "#000000": {
     "de": "Schwarz",
-    "en": "Black"
+    "en": "Black",
+    "ru": "Чёрный"
   },
   "#18171c": {
     "de": "Schwarzblau",
@@ -1577,7 +1599,8 @@
   },
   "#c0c0c0": {
     "de": "Silber",
-    "en": "Silver"
+    "en": "Silver",
+    "ru": "Серебряный"
   },
   "#8a9597": {
     "de": "Silbergrau",
@@ -1693,7 +1716,8 @@
   },
   "#00ffff": {
     "de": ["Türkis", "Cyan"],
-    "en": ["Turquoise", "Cyan"]
+    "en": ["Turquoise", "Cyan"],
+    "ru": ["Бирюзовый", "Циан"]
   },
   "#3b8587": {
     "de": "Türkisblau",
@@ -1769,7 +1793,8 @@
   },
   "#a146ff": {
     "de": "Violett",
-    "en": "Violet"
+    "en": "Violet",
+    "ru": "Фиолетовый"
   },
   "#354d73": {
     "de": "Violettblau",
@@ -1801,7 +1826,8 @@
   },
   "#fdfdfd": {
     "de": "Weiß",
-    "en": "White"
+    "en": "White",
+    "ru": "Белый"
   },
   "#a6a6a6": {
     "de": "Weißaluminium",

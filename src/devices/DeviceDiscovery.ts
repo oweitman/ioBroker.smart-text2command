@@ -1,5 +1,6 @@
 import { mapCapability } from './CapabilityMapper';
 import type { DeviceRecord, ObjectSnapshot } from './types';
+import { supportedLanguages } from '../i18n/LanguageConfig';
 
 function nameOf(object: ObjectSnapshot): string {
     const name = object.common.name;
@@ -7,6 +8,51 @@ function nameOf(object: ObjectSnapshot): string {
         return name;
     }
     return Object.values(name ?? {})[0] ?? object.id;
+}
+
+/** The translations of a translated `common.name` into the supported languages ({de: "Stehlampe", ru: "Торшер"}). */
+function namesOf(object: ObjectSnapshot): Pick<DeviceRecord, 'names'> {
+    const name = object.common.name;
+    if (!name || typeof name !== 'object') {
+        return {};
+    }
+    const names = Object.fromEntries(
+        supportedLanguages
+            .map(({ code }) => [code, (name as Record<string, unknown>)[code]] as const)
+            .filter((entry): entry is readonly [string, string] => typeof entry[1] === 'string' && !!entry[1].trim()),
+    );
+    return Object.keys(names).length ? { names } : {};
+}
+
+/**
+ * The names for voice assistants of an object (`common.smartName`, as set in iot or the device list of the admin):
+ * per supported language; a plain name counts for every language. `false` and `'ignore'` leave the object out of
+ * voice assistants and give no name.
+ */
+function smartNamesOf(object: ObjectSnapshot): Partial<Record<string, string>> {
+    const smartName = object.common.smartName;
+    if (typeof smartName === 'string') {
+        const name = smartName.trim();
+        return name && name !== 'ignore' ? Object.fromEntries(supportedLanguages.map(({ code }) => [code, name])) : {};
+    }
+    if (!smartName || typeof smartName !== 'object') {
+        return {};
+    }
+    return Object.fromEntries(
+        supportedLanguages
+            .map(({ code }) => [code, smartName[code]] as const)
+            .filter((entry): entry is readonly [string, string] => typeof entry[1] === 'string' && !!entry[1].trim())
+            .map(([code, name]) => [code, name.trim()]),
+    );
+}
+
+/** Add the voice names of an object to a device: the first name found per language stays. */
+function addSmartNames(device: DeviceRecord, object: ObjectSnapshot): void {
+    const found = smartNamesOf(object);
+    if (!Object.keys(found).length) {
+        return;
+    }
+    device.smartNames = { ...found, ...device.smartNames };
 }
 
 function parentFor(stateId: string, objects: Map<string, ObjectSnapshot>): string {
@@ -78,6 +124,7 @@ export function discoverDevices(objects: ObjectSnapshot[], now = new Date().toIS
                 id: parentId,
                 sourceObjectId: parentId,
                 displayName: nameOf(parent),
+                ...namesOf(parent),
                 roomIds,
                 functionIds,
                 aliases: {},
@@ -88,7 +135,11 @@ export function discoverDevices(objects: ObjectSnapshot[], now = new Date().toIS
                 status: capability ? 'available' : 'needsReview',
             };
             devices.set(parentId, device);
+            if (parent !== object) {
+                addSmartNames(device, parent);
+            }
         }
+        addSmartNames(device, object);
         device.roomIds = [...new Set([...device.roomIds, ...roomIds])];
         device.functionIds = [...new Set([...device.functionIds, ...functionIds])];
         if (capability) {
@@ -113,10 +164,13 @@ export function discoverDevices(objects: ObjectSnapshot[], now = new Date().toIS
             continue;
         }
         const inherited = ancestors(object.id);
+        const smartNames = smartNamesOf(object);
         devices.set(object.id, {
+            ...(Object.keys(smartNames).length ? { smartNames } : {}),
             id: object.id,
             sourceObjectId: object.id,
             displayName: nameOf(object),
+            ...namesOf(object),
             roomIds: enums
                 .filter(
                     item =>

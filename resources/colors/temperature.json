@@ -6,5 +6,9 @@
   "en": [
     { "name": "Warm White", "kelvin": 2200 },
     { "name": "Cool White", "kelvin": 6500 }
+  ],
+  "ru": [
+    { "name": "Тёплый белый", "kelvin": 2200 },
+    { "name": "Холодный белый", "kelvin": 6500 }
   ]
 }

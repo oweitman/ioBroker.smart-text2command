@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Language } from '../types/api';
+import { isSupportedLanguage, supportedLanguages } from '../i18n/LanguageConfig';
 
 export interface NamedColor {
     name: string;
@@ -15,9 +16,9 @@ export interface NamedTemperature {
 export function matchNamedTemperature(text: string, language: Language): NamedTemperature | undefined {
     const names = JSON.parse(
         readFileSync(join(__dirname, '../../resources/colors/temperature.json'), 'utf8'),
-    ) as Record<Language, NamedTemperature[]>;
+    ) as Partial<Record<Language, NamedTemperature[]>>;
     const normalized = normalizeColorName(text);
-    return names[language].find(item => normalizeColorName(item.name) === normalized);
+    return names[language]?.find(item => normalizeColorName(item.name) === normalized);
 }
 
 export function normalizeColorName(value: string): string {
@@ -35,13 +36,13 @@ export function namedColors(language: Language): NamedColor[] {
     if (!cached) {
         const source = JSON.parse(readFileSync(join(__dirname, '../../resources/colors/names.json'), 'utf8')) as Record<
             string,
-            { de: string | string[]; en: string | string[] }
+            Partial<Record<Language, string | string[]>>
         >;
         const entries = Object.entries(source);
         cached = Object.fromEntries(
-            ['de', 'en'].map(code => {
+            supportedLanguages.map(({ code }) => {
                 const names = entries.flatMap(([hex, labels]) => {
-                    const values = labels[code as 'de' | 'en'];
+                    const values = labels[code] ?? [];
                     return (Array.isArray(values) ? values : [values]).map(name => ({ name, hex: hex.toLowerCase() }));
                 });
                 const seen = new Map<string, string>();
@@ -79,7 +80,7 @@ export function validateCustomColors(value: unknown): CustomColor[] {
         }
         const { language, name, hex } = item as Record<string, unknown>;
         if (
-            (language !== 'de' && language !== 'en') ||
+            !isSupportedLanguage(language) ||
             typeof name !== 'string' ||
             name.length > 100 ||
             !normalizeColorName(name) ||

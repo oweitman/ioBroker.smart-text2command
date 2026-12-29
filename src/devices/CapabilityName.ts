@@ -1,5 +1,6 @@
 import type { Language } from '../types/api';
 import type { Capability } from './types';
+import { mentionsInflectedName } from '../i18n/Inflection';
 
 export function capabilityName(capability: Capability, language: Language): string {
     const configured = capability.name;
@@ -26,5 +27,8 @@ export function capabilityNameMatches(capability: Capability, text: string, lang
         .toLocaleLowerCase(language)
         .replace(/[^\p{L}\p{N}]+/gu, ' ');
     const normalizedName = name.replace(/[^\p{L}\p{N}]+/gu, ' ');
-    return ` ${normalizedText} `.includes(` ${normalizedName} `);
+    return (
+        ` ${normalizedText} `.includes(` ${normalizedName} `) ||
+        mentionsInflectedName(text, capabilityName(capability, language), language)
+    );
 }
