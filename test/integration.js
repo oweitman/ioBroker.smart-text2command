@@ -71,7 +71,17 @@ tests.integration(path.join(__dirname, ".."), {
                             }
                         });
                     });
+                    const acknowledged = new Promise((resolve, reject) => {
+                        const timeout = setTimeout(() => reject(new Error('Input state was not acknowledged')), 10_000);
+                        harness.on('stateChange', (id, state) => {
+                            if (id === 'smart-text2command.0.input.text' && state?.ack && state.val === 'Schalte Lampe ein') {
+                                clearTimeout(timeout);
+                                resolve();
+                            }
+                        });
+                    });
                     await harness.states.setState('smart-text2command.0.input.text', { val: 'Schalte Lampe ein', ack: false });
+                    await acknowledged;
                     await analyzed;
                     const result = await harness.states.getState('smart-text2command.0.output.result');
                     if (!result || JSON.parse(result.val).status !== 'rejected') throw new Error('State analysis returned no rejection for unapproved device');
