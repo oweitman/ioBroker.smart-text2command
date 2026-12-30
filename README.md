@@ -289,6 +289,11 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
+
+### **WORK IN PROGRESS**
+
+- remove macos from test matrix due to github problems
+
 ### 0.0.18 (2026-12-30)
 
 - add Russian: commands, inflected room and device names, numbers in words,
