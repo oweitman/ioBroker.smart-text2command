@@ -2,6 +2,13 @@
 
 This file contains older changes of ioBroker.poolcontrol.  
 Recent changes can be found in the README.md.
+## 0.0.13 (2026-11-17)
+
+- update advices of repochecker
+- rework readme
+- Own intents can now also be maintained in just a single language.
+- fix test
+
 ## 0.0.11 (2026-11-15)
 
 - extend session log for external sendtos (must be activated)

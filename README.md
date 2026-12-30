@@ -7,8 +7,8 @@
 ![Installations](https://iobroker.live/badges/smart-text2command-installed.svg)
 ![Stable version](https://iobroker.live/badges/smart-text2command-stable.svg)
 
-**smart-text2command** understands German, English and Russian text commands for approved
-ioBroker devices. Text analysis and command processing run locally.
+**smart-text2command** understands German, English and Russian text commands
+for approved ioBroker devices. Text analysis and command processing run locally.
 You can enter commands in the test lab, connect another adapter through `sendTo`,
 or write text to the `input.text` state for analysis only. The adapter does not
 include speech-to-text (STT); an external service can supply the recognized text.
@@ -269,6 +269,19 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 [development and architecture](documentation/DEVELOPMENT.md), and
 [technical specification](documentation/ioBroker.smart-text2command_SPECIFICATION.md).
 
+## Todo
+
+- ai help sendto command
+- clarify handling if setVoiceControl
+- document all sendto commands (setVoiceControl?, setDevicesEnabled )
+- clearify handling of switch.lock and switch.gate
+- reorganizing sepcifications, developer documentaion and user documentation
+- translate documentation. some are in german
+- full translate of admin ui. the nlp capability will be acutally only de,en,ru.
+- adopt system language of iobroker with fallback to en
+- responsive issue in XS
+- see also review document: <https://github.com/ioBroker/ioBroker.repositories/pull/7210>
+
 ## Changelog
 
 <!--
@@ -276,20 +289,35 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
-### **WORK IN PROGRESS**
+### 0.0.18 (2026-12-30)
 
-- add Russian: commands, inflected room and device names, numbers in words, relative commands, answers and admin texts
-- a device with a translated name (`{de: "Stehlampe", ru: "Торшер"}`) is found by its name in every language and named in the language of the request
-- a device is also known by its name for voice assistants (`common.smartName`, as set in iot or the admin)
-- devices in `alias.0` are found: an alias counts when the states it points to exist, and pointing it elsewhere asks for a new approval
-- switches with a role like `switch.light` or `switch.power` are switched on and off (locks and gates are not)
-- the analysis in `output.result` keeps the first entries of long lists instead of failing with `RESULT_TOO_LARGE`
-- the device list shows the icon of the device type (light, dimmer, window …), found by ioBroker's type detector as in iot
-- the device list can be grouped by rooms or functions (without a filter); a switch turns all devices of a group on or off
+- add Russian: commands, inflected room and device names, numbers in words,
+  relative commands, answers and admin texts
+- a device with a translated name (`{de: "Stehlampe", ru: "Торшер"}`) is found
+  by its name in every language and named in the language of the request
+- a device is also known by its name for voice assistants (`common.smartName`,
+  as set in iot or the admin)
+- devices in `alias.0` are found: an alias counts when the states it points to
+  exist, and pointing it elsewhere asks for a new approval
+- switches with a role like `switch.light` or `switch.power` are switched on and
+  off (locks and gates are not)
+- the analysis in `output.result` keeps the first entries of long lists instead
+  of failing with `RESULT_TOO_LARGE`
+- the device list shows the icon of the device type (light, dimmer, window …),
+  found by ioBroker's type detector as in iot
+- the device list can be grouped by rooms or functions (without a filter);
+  a switch turns all devices of a group on or off
 - the system intents can be opened to read their examples in every language
-- the admin keeps its tab, the filters and groups of the device list and the language of the test lab in the browser
-- a group of the device list approves the usual actions (on/off, reading) of all its devices at once (after showing every device and action), optionally enabling them
-- the device list is compact and shows per device whether it can be used by voice (off, active without approval, what it may do); switching voice control on approves the usual actions of a device without approvals; filter by this state, hide inactive devices, a hint in the overview about active devices without approval
+- the admin keeps its tab, the filters and groups of the device list and the
+  language of the test lab in the browser
+- a group of the device list approves the usual actions (on/off, reading) of
+  all its devices at once (after showing every device and action),
+  optionally enabling them
+- the device list is compact and shows per device whether it can be used by voice
+  (off, active without approval, what it may do);
+  switching voice control on approves the usual actions of a device
+  without approvals; filter by this state, hide inactive devices,
+  a hint in the overview about active devices without approval
 - the text fields of the admin have a button (X) that empties them
 - `input.text` is confirmed with ack as soon as the adapter takes the text
 
@@ -312,13 +340,6 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 ### 0.0.14 (2026-11-23)
 
 - Implemented the option for relative values and color names
-
-### 0.0.13 (2026-11-17)
-
-- update advices of repochecker
-- rework readme
-- Own intents can now also be maintained in just a single language.
-- fix test
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
