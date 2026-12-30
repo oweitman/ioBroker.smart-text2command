@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import type { DeviceStore } from '../devices/types';
 
 interface Envelope {
@@ -13,7 +14,10 @@ function checksum(data: DeviceStore): string {
     return createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
 export class DeviceRepository {
-    public constructor(private readonly file: string) {}
+    public constructor(
+        private readonly file: string,
+        private readonly renameFile: typeof rename = rename,
+    ) {}
     public async load(): Promise<DeviceStore | undefined> {
         let raw: string;
         try {
@@ -43,6 +47,17 @@ export class DeviceRepository {
         const temp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         const envelope: Envelope = { schemaVersion: 1, checksum: checksum(data), data };
         await writeFile(temp, JSON.stringify(envelope), { encoding: 'utf8', flag: 'wx' });
-        await rename(temp, this.file);
+        for (let attempt = 0; ; attempt++) {
+            try {
+                await this.renameFile(temp, this.file);
+                return;
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (attempt >= 5 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) {
+                    throw error;
+                }
+                await setTimeout(50 * 2 ** attempt);
+            }
+        }
     }
 }
