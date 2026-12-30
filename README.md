@@ -289,8 +289,7 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
-
-### **WORK IN PROGRESS**
+### 0.0.19 (2026-12-30)
 
 - remove macos from test matrix due to github problems
 
@@ -341,10 +340,6 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 
 - Performance improved; external objects are no longer continuously
   monitored for changes.
-
-### 0.0.14 (2026-11-23)
-
-- Implemented the option for relative values and color names
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 

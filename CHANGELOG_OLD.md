@@ -2,6 +2,10 @@
 
 This file contains older changes of ioBroker.poolcontrol.  
 Recent changes can be found in the README.md.
+## 0.0.14 (2026-11-23)
+
+- Implemented the option for relative values and color names
+
 ## 0.0.13 (2026-11-17)
 
 - update advices of repochecker

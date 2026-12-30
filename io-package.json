@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "smart-text2command",
-    "version": "0.0.18",
+    "version": "0.0.19",
     "news": {
+      "0.0.19": {
+        "en": "remove macos from test matrix due to github problems",
+        "de": "macos wegen Github-Problemen aus Testmatrix entfernen",
+        "ru": "удалите macos из тестовой матрицы из-за проблем с github",
+        "pt": "remova o macos da matriz de teste por problemas no GitHub",
+        "nl": "macOS uit de testmatrix verwijderen vanwege github-problemen",
+        "fr": "supprimer macOS de Test Matrix à cause de problèmes avec Github",
+        "it": "rimuove macos da test matrix per problemi con GitHub",
+        "es": "quitar macOS de Test Matrix por problemas en Github",
+        "pl": "usuń macOS z macierzy testowej z powodu problemów z githubem",
+        "uk": "видалити macOS з тестової матриці через проблеми github",
+        "zh-cn": "由于 github 问题，从测试矩阵中删除 macos"
+      },
       "0.0.18": {
         "en": "- add Russian: commands, inflected room and device names, numbers in words,\n  relative commands, answers and admin texts\n- a device with a translated name (`{de: \"Stehlampe\", ru: \"Торшер\"}`) is found\n  by its name in every language and named in the language of the request\n- a device is also known by its name for voice assistants (`common.smartName`,\n  as set in iot or the admin)\n- devices in `alias.0` are found: an alias counts when the states it points to\n  exist, and pointing it elsewhere asks for a new approval\n- switches with a role like `switch.light` or `switch.power` are switched on and\n  off (locks and gates are not)\n- the analysis in `output.result` keeps the first entries of long lists instead\n  of failing with `RESULT_TOO_LARGE`\n- the device list shows the icon of the device type (light, dimmer, window …),\n  found by ioBroker's type detector as in iot\n- the device list can be grouped by rooms or functions (without a filter);\n  a switch turns all devices of a group on or off\n- the system intents can be opened to read their examples in every language\n- the admin keeps its tab, the filters and groups of the device list and the\n  language of the test lab in the browser\n- a group of the device list approves the usual actions (on/off, reading) of\n  all its devices at once (after showing every device and action),\n  optionally enabling them\n- the device list is compact and shows per device whether it can be used by voice\n  (off, active without approval, what it may do);\n  switching voice control on approves the usual actions of a device\n  without approvals; filter by this state, hide inactive devices,\n  a hint in the overview about active devices without approval\n- the text fields of the admin have a button (X) that empties them\n- `input.text` is confirmed with ack as soon as the adapter takes the text",
         "de": "- Russisch hinzufügen: Befehle, Raum- und Gerätenamen, Zahlen\n  Relative Befehle, Antworten und Admin-Texte\n- ein Gerät mit übersetztem Namen (`{de: „Stehlampe“, ru: „“}`) wurde gefunden\n  namentlich in jeder Sprache und in der Sprache der Anfrage\n- ein Gerät heißt auch Sprachassistenten (`common.SmartName`,\n  wie in IoT oder Admin)\n- Geräte in `Alias.0` werden gefunden: Ein Alias zählt, auf\n  existieren, und woanders hinzuweisen, bedarf neuer Genehmigung\n- Schalter mit Rollen wie `switch.light` oder `switch.power` sind an und\n  aus (Schleusen und Tore nicht)\n- Die Analyse in `output.result` enthält stattdessen lange Listen\n  oder mit `RESULT_TOO_LARGE`\n- Die Geräteliste zeigt das Gerätesymbol (Licht, Dimmer, Fenster...),\n  Gefunden vom ioBroker-Typdetektor wie im IoT\n- Die Geräteliste ist nach Räumen oder Funktionen gruppierbar (ohne Filter)\n  Ein Schalter schaltet alle Geräte der Gruppe an\n- Im System finden Sie Beispiele in allen Sprachen\n- Der Admin behält die Filter und Gruppen der Geräteliste und\n  Sprache des Testlabors im Browser\n- Ein Teil der Geräteliste genehmigt die üblichen Aktionen (An/Aus, Lesen)\n  alle Geräte auf einmal (nach Anzeige aller Geräte und Aktionen)\n  optional aktivieren\n- Die Geräteliste ist kompakt und zeigt pro Gerät, ob es sprachfähig ist\n  (aus, aktiv ohne Genehmigung, was es kann);\n  Sprachsteuerung aktiviert normale Geräteaktionen\n  ohne Zulassung; nach Status filtern, inaktive Geräte ausblenden\n  Ein Hinweis in der Übersicht über Geräte ohne Zulassung\n- Die Textfelder des Admins sind mit einem Knopf (X) leer\n- `input.text` wird mit Ack bestätigt, sobald der Adapter",
@@ -80,19 +93,6 @@
         "pl": "aktualizacja porad repocheckera\nRework readme\nWłasne intencje można teraz również utrzymywać w jednym języku.\ntest naprawy",
         "uk": "оновлення порад репочекера\nпереробка readme\nВласні наміри тепер також можна підтримувати лише однією мовою.\nвиправлення тесту",
         "zh-cn": "更新 repochecker 的建议\n重写自述文件\n现在也可以只用一种语言来维护自己的意图。\n修复测试"
-      },
-      "0.0.11": {
-        "en": "extend session log for external sendtos (must be activated)\nimprove intents for commands without values with followup-question",
-        "de": "Sitzungslog für externe Sender erweitern (muss aktiviert sein)\nVerbessern Sie die Absicht für Befehle ohne Werte mit Folgefrage",
-        "ru": "расширить журнал сеансов для внешних отправителей (необходимо активировать)\nулучшите намерения команд без значений с помощью последующего вопроса",
-        "pt": "estender log de sessão para remetentes externos (deve ser ativado)\nmelhore as intenções de comandos sem valores com a pergunta",
-        "nl": "het sessielogboek voor externe zenders uitbreiden (moet geactiveerd zijn)\nde intenties voor opdrachten zonder waarden verbeteren met een vervolgvraag",
-        "fr": "étendre le journal de session aux expéditeurs externes (doit être activé)\naméliorer l'intention des commandes sans valeurs avec une question de suivi",
-        "it": "estendere il log per i mittenti esterni (deve attivarsi)\nmigliorare gli intenti per i comandi senza valori con domanda",
-        "es": "ampliar sesión para sendtos externos (debe estar activado)\nmejorar las intenciones de los comandos sin valores con una pregunta de seguimiento",
-        "pl": "rozszerzyć dziennik sesji dla zewnętrznych sendto (musi być aktywowany)\npopraw intencje poleceń bez wartości za pomocą pytania uzupełniającego",
-        "uk": "розширити журнал сеансів для зовнішніх sendtos (має бути активовано)\nпокращити наміри команд без значень за допомогою подальшого запитання",
-        "zh-cn": "扩展外部 sendtos 的会话日志（必须激活）\n通过后续问题改善没有值的命令的意图"
       }
     },
     "titleLang": {
