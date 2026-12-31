@@ -5,6 +5,8 @@
   "state": "Datenpunkt",
   "profile": "Profil",
   "language": "Sprache",
+  "filterLanguage": "Nach Sprache filtern",
+  "allLanguages": "Alle Sprachen",
   "source": "Leere Felder erben den globalen oder eingebauten Wert.",
   "enabled": "Relative Steuerung aktivieren",
   "inverted": "Richtung umkehren",

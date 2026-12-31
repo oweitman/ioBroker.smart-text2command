@@ -5,6 +5,8 @@
   "state": "State",
   "profile": "Profile",
   "language": "Language",
+  "filterLanguage": "Filter by language",
+  "allLanguages": "All languages",
   "source": "Empty fields inherit the global or built-in value.",
   "enabled": "Enable relative control",
   "inverted": "Reverse direction",

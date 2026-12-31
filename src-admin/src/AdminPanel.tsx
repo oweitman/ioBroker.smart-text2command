@@ -52,7 +52,7 @@ import { normalizeIntentDraft, parseAliases, validateApproval, validateIntentDra
 import type { DeviceRecord, Capability, ActionKind } from '../../src/devices/types';
 import type { RelativeProfiles } from '../../src/commands/RelativeValue';
 import type { CustomColor } from '../../src/commands/NamedColors';
-import { CustomColorsEditor, ProfileDialog, profileKeysFor, relativeWords } from './RelativeSettings';
+import { CustomColorsEditor, ProfileDialog, ProfileEditor, profileKeysFor, relativeWords } from './RelativeSettings';
 import { capabilityName as displayCapabilityName } from '../../src/devices/CapabilityName';
 import { type ControlState, controlAbilities, controlState, defaultApprovals } from '../../src/devices/DeviceControl';
 import { deviceLabel } from '../../src/devices/DeviceNames';
@@ -65,6 +65,7 @@ import type { LanguageRow } from './LanguageValueTable';
 import ClearableTextField from './ClearableTextField';
 
 type Page = 'dashboard' | 'devices' | 'intents' | 'training' | 'test' | 'settings';
+type SettingsPage = 'general' | 'relative' | 'colors' | 'diagnostics' | 'importExport';
 type Diagnostics = {
     modelStatus?: string;
     modelVersion?: string;
@@ -107,6 +108,22 @@ type DeviceList = {
 };
 
 const pages: Page[] = ['dashboard', 'devices', 'intents', 'training', 'test', 'settings'];
+const settingsPages: SettingsPage[] = ['general', 'relative', 'colors', 'diagnostics', 'importExport'];
+const tabNavigationSx = {
+    position: 'relative',
+    '& .MuiTabs-scroller': { mr: '80px' },
+    '& .MuiTabs-list > .MuiTab-root:first-child': { minWidth: 0, pl: 0 },
+    '& > .MuiTabs-scrollButtons': {
+        position: 'absolute',
+        top: 0,
+        height: '100%',
+        zIndex: 1,
+        bgcolor: 'background.default',
+    },
+    '& > .MuiTabs-scrollButtons:first-child': { right: 40 },
+    '& > .MuiTabs-scrollButtons:last-child': { right: 0 },
+    '& > .MuiTabs-scrollButtons.Mui-disabled': { opacity: 0.35 },
+} as const;
 
 function createBrowserId(): string {
     const bytes = new Uint8Array(16);
@@ -1211,7 +1228,11 @@ export default function AdminPanel({
         profiles: RelativeProfiles;
         customColors: CustomColor[];
     }>({ profiles: {}, customColors: [] });
-    const [globalProfileOpen, setGlobalProfileOpen] = useState(false);
+    const [settingsPage, setSettingsPage] = useStoredState<SettingsPage>(
+        'settingsPage',
+        'general',
+        (value): value is SettingsPage => settingsPages.includes(value as SettingsPage),
+    );
     const [intents, setIntents] = useState<IntentDefinition[]>([]);
     const [filter, setFilter] = useStoredState('filter', '', isString);
     const [room, setRoom] = useStoredState('room', '', isString);
@@ -1478,8 +1499,9 @@ export default function AdminPanel({
                 value={page}
                 onChange={(_event, value: Page) => setPage(value)}
                 variant="scrollable"
-                scrollButtons="auto"
-                sx={{ mb: 3 }}
+                scrollButtons
+                allowScrollButtonsMobile
+                sx={{ ...tabNavigationSx, mb: 3 }}
             >
                 {pages.map(item => (
                     <Tab
@@ -1796,110 +1818,133 @@ export default function AdminPanel({
             )}
             {page === 'settings' && (
                 <Stack spacing={2}>
-                    <Button
-                        variant="outlined"
-                        sx={{ alignSelf: 'start' }}
-                        onClick={() => setGlobalProfileOpen(true)}
+                    <Tabs
+                        value={settingsPage}
+                        onChange={(_event, value: SettingsPage) => setSettingsPage(value)}
+                        variant="scrollable"
+                        scrollButtons
+                        allowScrollButtonsMobile
+                        aria-label={t('page.settings')}
+                        sx={tabNavigationSx}
                     >
-                        {relativeWords(defaultLanguage).global}
-                    </Button>
-                    <CustomColorsEditor
-                        language={defaultLanguage}
-                        colors={relativeSettings.customColors}
-                        onSave={customColors => mutateResult('updateRelativeSettings', { customColors })}
-                    />
-                    <TextField
-                        select
-                        label={t('ui.default_language')}
-                        value={defaultLanguage}
-                        onChange={event => onDefaultLanguage(event.target.value)}
-                        sx={{ maxWidth: 240 }}
-                    >
-                        {languageOptions.map(item => (
-                            <MenuItem
-                                key={item.code}
-                                value={item.code}
-                            >
-                                {item.name}
-                            </MenuItem>
+                        {settingsPages.map(item => (
+                            <Tab
+                                key={item}
+                                value={item}
+                                label={t(`settings.${item}`)}
+                            />
                         ))}
-                    </TextField>
-                    <Typography variant="body2">
-                        {t('ui.the_language_takes_effect_after_saving_adapter_configuration')}
-                    </Typography>
-                    <FormControlLabel
-                        label={t('ui.record_external_history')}
-                        control={
-                            <Switch
-                                checked={recordExternalHistory}
-                                onChange={event => onRecordExternalHistory(event.target.checked)}
+                    </Tabs>
+                    {settingsPage === 'general' && (
+                        <Stack spacing={2}>
+                            <TextField
+                                select
+                                label={t('ui.default_language')}
+                                value={defaultLanguage}
+                                onChange={event => onDefaultLanguage(event.target.value)}
+                                sx={{ maxWidth: 240 }}
+                            >
+                                {languageOptions.map(item => (
+                                    <MenuItem
+                                        key={item.code}
+                                        value={item.code}
+                                    >
+                                        {item.name}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <Typography variant="body2">
+                                {t('ui.the_language_takes_effect_after_saving_adapter_configuration')}
+                            </Typography>
+                            <FormControlLabel
+                                label={t('ui.record_external_history')}
+                                control={
+                                    <Switch
+                                        checked={recordExternalHistory}
+                                        onChange={event => onRecordExternalHistory(event.target.checked)}
+                                    />
+                                }
                             />
-                        }
-                    />
-                    <Typography variant="body2">{t('ui.record_external_history_hint')}</Typography>
-                    <Typography variant="h6">{t('ui.diagnostics')}</Typography>
-                    <Box
-                        component="pre"
-                        sx={{ p: 2, bgcolor: 'action.hover', overflowX: 'auto' }}
-                    >
-                        {JSON.stringify({ ...diagnostics, training }, null, 2)}
-                    </Box>
-                    <Button
-                        sx={{ alignSelf: 'start' }}
-                        onClick={() =>
-                            void refresh((devicePage - 1) * 50).catch(error => setError(displayError(error)))
-                        }
-                    >
-                        {t('ui.refresh_diagnostics')}
-                    </Button>
-                    <Divider />
-                    <Typography variant="h6">{t('ui.export_import_custom_intents')}</Typography>
-                    <Typography variant="body2">
-                        {t('ui.device_approvals_are_not_imported_train_the_model_after_importin')}
-                    </Typography>
-                    <Stack
-                        direction={{ xs: 'column', sm: 'row' }}
-                        spacing={1}
-                        sx={{ alignItems: { sm: 'center' } }}
-                    >
-                        <Button
-                            variant="outlined"
-                            disabled={!intents.some(intent => intent.source === 'user')}
-                            onClick={() => {
-                                setSelectedExportIds(
-                                    intents.filter(intent => intent.source === 'user').map(intent => intent.id),
-                                );
-                                setExportDialogOpen(true);
-                            }}
-                        >
-                            {t('ui.export')}
-                        </Button>
-                        <Button
-                            variant="outlined"
-                            component="label"
-                        >
-                            {t('ui.choose_json_file')}
-                            <input
-                                hidden
-                                type="file"
-                                accept="application/json,.json"
-                                onChange={event => {
-                                    void readImport(event.target.files?.[0]);
-                                    event.target.value = '';
-                                }}
-                            />
-                        </Button>
-                    </Stack>
+                            <Typography variant="body2">{t('ui.record_external_history_hint')}</Typography>
+                        </Stack>
+                    )}
+                    {settingsPage === 'relative' && (
+                        <ProfileEditor
+                            language={defaultLanguage}
+                            title={relativeWords(defaultLanguage).global}
+                            profiles={relativeSettings.profiles}
+                            onSave={profiles => mutateResult('updateRelativeSettings', { profiles })}
+                        />
+                    )}
+                    {settingsPage === 'colors' && (
+                        <CustomColorsEditor
+                            language={defaultLanguage}
+                            colors={relativeSettings.customColors}
+                            onSave={customColors => mutateResult('updateRelativeSettings', { customColors })}
+                        />
+                    )}
+                    {settingsPage === 'diagnostics' && (
+                        <Stack spacing={2}>
+                            <Typography variant="h6">{t('ui.diagnostics')}</Typography>
+                            <Box
+                                component="pre"
+                                sx={{ p: 2, bgcolor: 'action.hover', overflowX: 'auto' }}
+                            >
+                                {JSON.stringify({ ...diagnostics, training }, null, 2)}
+                            </Box>
+                            <Button
+                                sx={{ alignSelf: 'start' }}
+                                onClick={() =>
+                                    void refresh((devicePage - 1) * 50).catch(error => setError(displayError(error)))
+                                }
+                            >
+                                {t('ui.refresh_diagnostics')}
+                            </Button>
+                        </Stack>
+                    )}
+                    {settingsPage === 'importExport' && (
+                        <Stack spacing={2}>
+                            <Typography variant="h6">{t('ui.export_import_custom_intents')}</Typography>
+                            <Typography variant="body2">
+                                {t('ui.device_approvals_are_not_imported_train_the_model_after_importin')}
+                            </Typography>
+                            <Stack
+                                direction={{ xs: 'column', sm: 'row' }}
+                                spacing={1}
+                                sx={{ alignItems: { sm: 'center' } }}
+                            >
+                                <Button
+                                    variant="outlined"
+                                    disabled={!intents.some(intent => intent.source === 'user')}
+                                    onClick={() => {
+                                        setSelectedExportIds(
+                                            intents.filter(intent => intent.source === 'user').map(intent => intent.id),
+                                        );
+                                        setExportDialogOpen(true);
+                                    }}
+                                >
+                                    {t('ui.export')}
+                                </Button>
+                                <Button
+                                    variant="outlined"
+                                    component="label"
+                                >
+                                    {t('ui.choose_json_file')}
+                                    <input
+                                        hidden
+                                        type="file"
+                                        accept="application/json,.json"
+                                        onChange={event => {
+                                            void readImport(event.target.files?.[0]);
+                                            event.target.value = '';
+                                        }}
+                                    />
+                                </Button>
+                            </Stack>
+                        </Stack>
+                    )}
                 </Stack>
             )}
-            <ProfileDialog
-                open={globalProfileOpen}
-                language={defaultLanguage}
-                title={relativeWords(defaultLanguage).global}
-                profiles={relativeSettings.profiles}
-                onClose={() => setGlobalProfileOpen(false)}
-                onSave={profiles => mutateResult('updateRelativeSettings', { profiles })}
-            />
             <Dialog
                 open={exportDialogOpen}
                 onClose={() => setExportDialogOpen(false)}

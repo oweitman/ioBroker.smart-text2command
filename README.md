@@ -279,7 +279,6 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 - translate documentation. some are in german
 - full translate of admin ui. the nlp capability will be acutally only de,en,ru.
 - adopt system language of iobroker with fallback to en
-- responsive issue in XS
 - see also review document: <https://github.com/ioBroker/ioBroker.repositories/pull/7210>
 
 ## Changelog
@@ -289,11 +288,14 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
    ### **WORK IN PROGRESS**
 
 -->
+
+### **WORK IN PROGRESS**
+
+- "Settings" tab reorganized
+- Scroll buttons added to the tabs
+- Tab alignment improved
+
 ### 0.0.19 (2026-12-30)
-
-- remove macos from test matrix due to github problems
-
-### 0.0.18 (2026-12-30)
 
 - add Russian: commands, inflected room and device names, numbers in words,
   relative commands, answers and admin texts
