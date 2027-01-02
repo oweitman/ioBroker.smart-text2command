@@ -348,4 +348,4 @@ More information: [test guide](documentation/TESTANLEITUNG.md),
 ## License
 
 MIT. See [LICENSE](LICENSE)
-Copyright (c) 2026 oweitman <oweitman@gmx.de>".
+Copyright (c) 2026-2027 oweitman <oweitman@gmx.de>".
